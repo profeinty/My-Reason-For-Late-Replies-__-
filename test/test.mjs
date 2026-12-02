@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.9/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.10/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -688,6 +688,8 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("M14c both marketing steps done", S.length === 2 && S.every(s => s.st === "done"), S.map(s => s.st + " " + s.why).join(" | "));
   check("M14c Berlin 3,000 with Media A, Cologne 600 with Media C, the rest kept", L.S.mkt.MA[11] === 3000 && L.S.mkt.MC[17] === 600 && L.S.mkt.MA[17] === 2000 && L.S.mkt.MA[13] === 0, JSON.stringify(L.S.mkt));
   check("M14c one confirm per media", W.filter(x => x.act === "MarketingExecute").length === 2, W.map(x => x.act).join(","));
+  const prep = await p.evaluate(() => Object.keys(localStorage).filter(k => /^ff-reader-log/.test(k)).map(k => localStorage.getItem(k)).join("").match(/Bot prep[^"]*/g) || []);
+  check("M14c the bot's warm-up doesn't look for the Media screen Mode 14 hasn't got", !prep.length, prep.join(" | "));
   check("M14c no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }

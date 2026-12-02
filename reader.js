@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.9", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.10", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1904,7 +1904,7 @@
       if (p && p.day === day) for (const s of p.steps.filter(s => s.sec === part)) { const r = locOf(rows, s.where); if (go() && r && s.qty != null && Math.ceil(s.qty/(s.qtyStep || K.unit))*(s.qtyStep || K.unit) !== r.area) await formAt(r.link); }
     });
     for (const part of ["buy_raw", "buy_store", "buy_wh_goods"]) if (parts.has(part)) jobs.push(async () => { for (const v of await vendorsOf(part)) if (go()) await formAt(v.url); });
-    if (parts.has("marketing")) jobs.push(async () => { for (const a of blocks(await pageAt("MENU2_retail_media"), u => /cmd=INVEST_MKT/i.test(u), u => u)) if (go()) await formAt(a.url); });
+    if (parts.has("marketing") && $id("MENU2_retail_media")) jobs.push(async () => { for (const a of blocks(await pageAt("MENU2_retail_media"), u => /cmd=INVEST_MKT/i.test(u), u => u)) if (go()) await formAt(a.url); });
     const prime = quiet(() => aprPrime(day, parts), "Approvals");
     for (const j of jobs) { if (!go()) break; botSay(`Day ${day}: reading the game's order screens…`); await quiet(j, "Bot prep"); }
     await prime; checkExpect(); BOT.prepDay = day; BOT.prepping = false; paint();
