@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.8/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.9/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -370,6 +370,17 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const S = await p.evaluate(() => window.__ff.bot.run.steps.map(s => ({id: s.id, st: s.state, why: s.why}))), on = await p.evaluate(() => window.__ff.bot.on), L = await server();
   check("Q3 2 failed shipments stop the bot", !on && S.filter(s => /^auto:/.test(s.id) && s.st === "failed").length === 2 && L.log.filter(x => x.m === "POST" && x.cmd === "B2BECM_SOS_ALLOC_FAST").length === 2, JSON.stringify(S));
   check("Q3 no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // Q4: an allocate screen the bot doesn't know is skipped, not a failure: nothing is sent, the bot keeps going, and the screen is kept for mapping
+  const {ctx, p, errs} = await open("", MEM, "&so=1&allocx=1");
+  await p.evaluate(() => window.__ff.orders());
+  await p.evaluate(pl => window.__ff.plan(pl), {...PLAN, steps: []});
+  await click(p, '[data-bot="go"]'); await runDone(p);
+  const S = await p.evaluate(() => window.__ff.bot.run.steps.map(s => ({id: s.id, st: s.state, why: s.why}))), on = await p.evaluate(() => window.__ff.bot.on), L = await server();
+  const kept = await p.evaluate(() => Object.keys(localStorage).some(k => /:alloc$/.test(k) && /batchData/.test(localStorage.getItem(k))));
+  check("Q4 unknown allocate screen: skipped, bot still on, nothing sent, screen kept", on && S.filter(s => /^auto:/.test(s.id)).length >= 2 && S.filter(s => /^auto:/.test(s.id)).every(s => s.st === "skipped") && !L.log.some(x => x.m === "POST" && x.cmd === "B2BECM_SOS_ALLOC_FAST") && kept, JSON.stringify(S));
+  check("Q4 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 { 
@@ -621,6 +632,15 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const L = await server();
   check("Z the report's buy link never opened", !L.log.some(x => /MKT_REPORT/.test((x.cmd || "") + (x.q || ""))));
   check("Z no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box
+  const mem = {...MEM, setup: {...MEM.setup, products: [...MEM.setup.products, {name: "Chocolate", price: 0, cost: 2, dim: 0.005, expire: 0, allow: "Yes", bom: []}]}};
+  const {ctx, p, errs} = await open("", mem, "&m14=1&cash=2000000");
+  await p.evaluate(pl => window.__ff.plan(pl), only(s => s.id === "d5:vendor:Berlin:Hot Chocolate", {planId: "test-m14r"})); await click(p, '[data-bot="go"]'); await runDone(p);
+  const S = await steps(p), exec = (await server()).log.filter(x => x.m === "WIZ").map(x => new URLSearchParams(x.body));
+  check("M14r Hot Chocolate bought though a raw material is called Chocolate", S.length === 1 && S[0].st === "done" && exec.some(b => b.get("P2") === "5000"), S.map(s => s.st + " " + s.why).join(" | "));
+  check("M14r no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14: Mode 14 buys through the 3-step wizard and asks each vendor for a discount once a day first

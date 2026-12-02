@@ -44,7 +44,7 @@ const reset = (o = {}) => {
       {id: 1990, tpe: "RTL", type: "TX", what: "Retail Rental Change Cologne. Rental Fee : 45 EUR / Day From 100 (30-day Contract ) To 150 m2 (Daily Contract)", who: ME, asked: 5, status: "Requested"},
       {id: 1991, tpe: "RTL", type: "PO", what: "Finished Goods Purchase Seller : VFG2 Hot Chocolate 1000 Unit @14 EUR Terms of Payment : Cash For : Hamburg Retail", who: MATE, asked: 5, status: "Requested"},
       {id: 1700, tpe: "RTL", type: "TX", what: "Retail Rental Change Berlin. Rental Fee : 52 EUR / Day From 200 To 250 m2", who: ME, asked: 3, status: "Requested"}],
-    m14: !!o.m14, wiz: null, neg: [], nextTx: 2000, approved: [], cancelled: [], noScript: !!o.noscript, approveFail: o.approvefail || "", slow: o.slow || 0, fee: o.fee || 0, news: ""};   // slow: the next list screens are refused, as if the player had just clicked one
+    m14: !!o.m14, wiz: null, neg: [], nextTx: 2000, approved: [], cancelled: [], noScript: !!o.noscript, approveFail: o.approvefail || "", slow: o.slow || 0, fee: o.fee || 0, allocx: !!o.allocx, news: ""};   // slow: the next list screens are refused, as if the player had just clicked one
   if (o.so) {
     S.sos.unshift(so(701, {product: "P1", qty: 4000, due: 8, ourBid: 13.5, bids: [["FF", 13.5, 1], ["TGED", 14.2]], status: "In Progress", req: 3, result: 4}),
       so(702, {product: "P2", qty: 2000, kind: "fixed", maxBid: null, each: 14, due: 7, status: "In Progress", allocated: 500, req: 4, result: null}));
@@ -129,7 +129,7 @@ const allocForm = (q, o, to) => {
   ${docks.map(lc => `<div id="t${to}-${lc}"><div class="all-area"><div class="drag-area${lc} drag-area" id="sourceDock${lc}" lc="${lc}"><div class="area${lc}">${PLACE[lc]}</div></div></div></div>`).join("")}</div>
   <input type="button" value="Reset" id="btnMoveStkReset"><i id="submit_button"><input type="submit" value="Allocate" id="dbutton"></i></form>
   <script>$(document).ready(function() { const prodDataOri = ${js({pc, qntNeed: o.qty, qntAlloc: o.allocated, name: NAMES[o.product], color: "#d9fcde"})}; const prodData = ${js({pc, qntNeed: o.qty, qntAlloc: o.allocated, name: NAMES[o.product], color: "#d9fcde"})};
-  const locData = [${docks.join(",")}]; const oriData = ${js(bs.map(b => ({id: b.id, lc: b.lc, pc: b.pc, name: NAMES["P" + b.pc], batch: b.batch, status: 0, qnt: b.qnt, qntAlloc: 0, exp: 999, dayIn: b.dayIn, priority: b.priority, color: "#d9fcde"})))};
+  const locData = [${docks.join(",")}]; const ${S.allocx ? "batchData" : "oriData"} = ${js(bs.map(b => ({id: b.id, lc: b.lc, pc: b.pc, name: NAMES["P" + b.pc], batch: b.batch, status: 0, qnt: b.qnt, qntAlloc: 0, exp: 999, dayIn: b.dayIn, priority: b.priority, color: "#d9fcde"})))};
   const fmcg = 'N'; let updateData = []; //default set
   let allowPartialMove = 1;
   function addBatchData(id, batchid, prodCode, from, to, qnt, qntAlloc, exp, dayIn, priority, status) { let newUpdData = {}; newUpdData.id = id; return newUpdData; }
@@ -307,7 +307,7 @@ http.createServer((req, res) => {
     if (u.pathname === "/dash") return send(dash());
     if (u.pathname === "/calc/") return send(REAL_CALC ? fs.readFileSync(process.env.CALC_FILE || new URL("../calc/index.html", import.meta.url), "utf8")   // /reset?calc=real: the real calculator (CALC_FILE: another copy of it)
       : fs.readFileSync(new URL("./calc-stub.html", import.meta.url), "utf8").replace("<head>", `<head><script>window.STUB = ${JSON.stringify({old: STUB === "old", locked: STUB === "locked"})}</script>`));
-    if (u.pathname === "/reset") { REAL_CALC = q.get("calc") === "real"; STUB = q.get("stub") || ""; reset({fail: q.get("fail") || "", so: q.get("so") === "1", wfg: q.get("wfg") === "1", mach: q.get("mach") === "1", cash: q.get("cash"), m14: q.get("m14") === "1", noscript: q.get("noscript") === "1", approvefail: q.get("approvefail") || "", slow: +q.get("slow") || 0, fee: +q.get("fee") || 0}); return send("ok"); }
+    if (u.pathname === "/reset") { REAL_CALC = q.get("calc") === "real"; STUB = q.get("stub") || ""; reset({fail: q.get("fail") || "", so: q.get("so") === "1", wfg: q.get("wfg") === "1", mach: q.get("mach") === "1", cash: q.get("cash"), m14: q.get("m14") === "1", noscript: q.get("noscript") === "1", approvefail: q.get("approvefail") || "", slow: +q.get("slow") || 0, fee: +q.get("fee") || 0, allocx: q.get("allocx") === "1"}); return send("ok"); }
     if (u.pathname === "/log") return send(JSON.stringify({log, S}), "application/json");
     if (u.pathname === "/day") { S.day = +q.get("d"); if (q.get("offers")) for (const k in S.offers) S.offers[k] = "open"; if (q.get("fee")) S.fee = +q.get("fee"); if (q.get("news")) S.news = q.get("news"); return send("ok"); }   // offers=1: the day's offers are open again; fee=, news=: the market report's fee, a news line
     if (u.pathname === "/m") { log.push({t: Date.now(), m: "GET", x: q.get("x")}); return send(page(MENU[q.get("x")]())); }

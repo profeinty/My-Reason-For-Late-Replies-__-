@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.8", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.9", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1083,7 +1083,7 @@
     const rules = rulesOf(run), h = await get(url), d = dom(h), sc = [...d.querySelectorAll("script")].map(x => x.textContent).join("\n"), f = formOf(h);
     let pd = null, ori = null; try { pd = scriptVal(sc, "prodData"); ori = scriptVal(sc, "oriData"); } catch (e) {}
     const to = (sc.match(/addBatchData\(\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*['"](\w+)['"]/) || [])[1];
-    if (!f || !f.has("hidBatchData") || !/ALLOC/i.test(cmdOf(f)) || !pd || !Array.isArray(ori) || !to) return {err: "the allocate screen isn't as the bot knows it, so nothing was sent: ship it in the game"};
+    if (!f || !f.has("hidBatchData") || !/ALLOC/i.test(cmdOf(f)) || !pd || !Array.isArray(ori) || !to) { try { localStorage.setItem(KEY + ":alloc", h); } catch (e) {} return {skip: "the allocate screen isn't as the bot knows it (a copy is kept to map it), so nothing was sent: ship it in the game", odd: true}; }
     const need = Math.max(0, (num(pd.qntNeed) || 0) - (num(pd.qntAlloc) || 0)), most = s.qty != null ? Math.min(need, s.qty) : need;
     s.product = s.product || pd.name;
     if (!(need > 0)) return {skip: "it's all allocated already"};
@@ -1135,7 +1135,7 @@
       run.steps.push(s); clock(run, s);
       if (!stores && known && x.o.product && whStock(x.o.product) <= 0) { mark(s, "skipped", `no ${x.o.product} in the warehouses yet`); continue; }
       const r = await shipOne(run, s, x.url);
-      if (r.skip) { mark(s, "skipped", r.skip); continue; }
+      if (r.skip) { mark(s, "skipped", r.skip); if (r.odd) BOT.warn = `Day ${run.day}: couldn't ship order ${x.o.so}: ${r.skip}`; continue; }
       sent++;
       if (r.err) { s.unsure = !!r.unsure; mark(s, "failed", r.err); BOT.warn = `Day ${run.day}: couldn't ship order ${x.o.so}: ${r.err}`; oops(run); continue; }
       BOT.fails = 0; mark(s, "done", `${BOT.dry ? "practice, not sent: " : ""}${shipped(s, {...x.o, product: s.product}, r)}`); out.push(s);
@@ -1401,7 +1401,8 @@
     }
   };
   const wizField = (h, product) => {   // the quantity box (P1, P2...) of a product on the wizard's second screen
-    const d = dom(h), names = (D.products || []).map(p => p.name), ps = [...d.querySelectorAll("input[type=hidden]")].map(e => e.name).filter(k => /^P\d+$/.test(k));
+    const d = dom(h), all = (D.products || []).map(p => p.name), ps = [...d.querySelectorAll("input[type=hidden]")].map(e => e.name).filter(k => /^P\d+$/.test(k));
+    const names = all.filter(x => !all.some(y => y !== x && y.includes(x) && tx(d.body).includes(y)));   // "Apple" (raw) inside "Apple Juice" isn't a name of its own here
     const by = ps.find(k => { let e = d.getElementById(k + "_display"); while (e && !names.some(x => tx(e).includes(x))) e = e.parentElement; const hit = e ? names.filter(x => tx(e).includes(x)) : []; return hit.length === 1 && prodIs(hit[0], product); });
     const order = names.filter(x => tx(d.body).includes(x)).sort((a, b) => tx(d.body).indexOf(a) - tx(d.body).indexOf(b));
     return by || (order.length === ps.length ? ps[order.findIndex(x => prodIs(x, product))] : null);
