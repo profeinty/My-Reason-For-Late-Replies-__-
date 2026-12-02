@@ -12,7 +12,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"FF MonsoonSIM Calculator","url":"https://profeinty.github.io/My-Reason-For-Late-Replies-__-/calc/","applicationCategory":"GameApplication","operatingSystem":"Any","description":"MonsoonSIM planner for Team FF: daily stock, marketing, B2B bids and cash, filled live from your game."}</script>
 <link rel="stylesheet" href="../fonts/fonts.css">
-<!-- FF calculator v43 (web) -->
+<!-- FF calculator v44 (web) -->
 <style>
 /* Layout: brand bar + game-data strip on top. Wide screens: inputs as a sticky tabbed sidebar (left),
    today's plan as the main column (right) that the page scrolls. Phones: the plan comes first. */
@@ -2047,8 +2047,8 @@ function checksOf(S, X, ST){
   chk("lowPoint", X.mode === "mustOnly" || T.low.head >= -0.5, `lowest cash ${fk(T.low.net)} on day ${T.low.day} stays above the floor ${fk(T.low.floor)}`);
   const lotOk = ST.steps.filter(s => s.op === "vendorPO" || s.op === "rawPO" || s.op === "b2bPO").every(s => s.qty % R.step === 0 || (n(S.g.tierQty) > 0 && s.qty === n(S.g.tierQty)));
   const spaceOk = ST.steps.filter(s => s.op === "rentSpace" || s.op === "rentStore" || s.op === "releaseSpace").every(s => s.qty % s.qtyStep === 0);
-  const mkOk = ST.steps.filter(s => s.op === "setMarketing").every(s => s.qty % 100 === 0 && (!s.media || Object.values(s.media).reduce((a, b) => a + b, 0) === s.qty));
-  chk("rounding", lotOk && spaceOk && mkOk, `orders in lots of ${R.step}, store space in ${R.steps.store} m², warehouse in ${R.steps.wh} m², marketing in 100s`);
+  const mkOk = ST.steps.filter(s => s.op === "setMarketing").every(s => Number.isInteger(s.qty) && (!s.media || Object.values(s.media).reduce((a, b) => a + b, 0) === s.qty));
+  chk("rounding", lotOk && spaceOk && mkOk, `orders in lots of ${R.step}, store space in ${R.steps.store} m², warehouse in ${R.steps.wh} m², marketing in whole units`);
   chk("limits", S.own.length + R.newM.filter(m => m.ok).length <= R.MAXM && !(R.late && ST.steps.some(s => s.op === "vendorPO")), `at most ${R.MAXM} machines; no orders that would land after the last day`);
   chk("time", !ST.overTime, `~${ST.estSecNow}s of steps for ${ST.botSec}s`);
   return out;

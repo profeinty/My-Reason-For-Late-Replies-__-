@@ -10,7 +10,7 @@ const check = (name, ok, extra = "") => { console.log(`${ok ? "PASS" : "FAIL"} $
 // the engine on its own, in node
 const html = readFileSync(new URL("../calc/index.html", import.meta.url), "utf8");
 const src = html.slice(html.indexOf('<script id="engine">') + 20, html.indexOf("</script>", html.indexOf('<script id="engine">')));
-const E = new Function(src + "\nreturn {fromPreset, plan, planSafe, stepsOf, bidModel, bidPick, ecomOf};")();
+const E = new Function(src + "\nreturn {fromPreset, plan, planSafe, stepsOf, bidModel, bidPick, ecomOf, checksOf};")();
 const game = (cash, keepOpen = 2) => { const S = E.fromPreset("juice"); Object.assign(S.g, {day: 5, maxDay: 30, cash});
   S.C.forEach((c, i) => { c.open = i < keepOpen; c.area = c.open ? 200 : 0; }); return S; };
 
@@ -37,7 +37,9 @@ check("never under the floor", low.price >= 19, low.price);
   check("marketing total = the store's lowest units sold", m(0).budget === 1359 && m(1).budget === 1000, R.mkStores.map(x => x.c.name + " " + x.budget).join(", "));
   check("split evenly over all 3 media", JSON.stringify(m(0).media) === JSON.stringify({"Media A": 453, "Media B": 453, "Media C": 453}) && JSON.stringify(m(1).media) === JSON.stringify({"Media A": 334, "Media B": 333, "Media C": 333}), JSON.stringify([m(0).media, m(1).media]));
   const mk = E.stepsOf(S, E.planSafe(S, "balanced")).steps.filter(s => s.op === "setMarketing" && s.target.city === S.C[1].name).map(s => s.agency + " " + s.qty).join(", ");
-  check("the bot gets 3 marketing steps per store, even with no media picked for age groups", mk === "MA 334, MB 333, MC 333", mk); }
+  check("the bot gets 3 marketing steps per store, even with no media picked for age groups", mk === "MA 334, MB 333, MC 333", mk);
+  const X = E.planSafe(S, "balanced"), rd = E.checksOf(S, X, E.stepsOf(S, X)).find(c => c.id === "rounding");
+  check("marketing in exact units (not 100s) passes the plan's rounding check, so the bot still does B2B and the rest", rd && rd.ok, JSON.stringify(rd)); }
 
 // Web Market: never buy; our leftover goes up at the vendor's price minus 0.6 a unit
 { const S = game(1e8); S.web = {us: "FF", listings: [{id: 9, product: "Apple Juice", price: 1, qty: 500, seller: "Rival"}]};
