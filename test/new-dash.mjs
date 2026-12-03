@@ -19,8 +19,9 @@ const box = (id, p, q) => `<div class="box circle text-dark" id="${id}" lc="27">
 const WHINV = `<h4>Warehouse</h4><ul><li><a href="#loc-27">Nottingham Warehouse</a></li></ul><div id="loc-27" class="tab-pane"><div>Loading</div>${box(1, "Apple Juice", "320")}${box(2, "Apple Juice", "10,000")}${box(3, "Orange Juice", "1,000")}</div>`;
 const GAME = `<!doctype html><body><div id="KPI_DAY____">5 / 30</div><div>Financial Snapshot (GBP)</div><div>Cash in Bank\t729,887</div>
 <a id="MENU2_retail_location" href="/p/loc">Location</a> <a id="MENU2_whs_location" href="/p/loc">Location</a> <a id="MENU2_MODE_RTL_SALES" href="/p/sales">Retail Sales &amp; Price</a>
-<a id="MENU2_MODE_WHS_INVENTORY" href="/p/whinv">Warehouse</a></body>`;
-const PAGES = {"/p/loc": LOC, "/p/sales": SALES, "/p/whinv": WHINV};
+<a id="MENU2_MODE_WHS_INVENTORY" href="/p/whinv">Warehouse</a> <a id="MENU2_B2Bincm" href="/p/b2b">B2B Offers</a></body>`;
+const B2BIN = `<div id="row7"><div><h6>OFFER</h6><b>7</b><ol><li><div> Client : Big Co <br> Product : <b>Apple Juice</b> 1,000 Unit<br><span>Each : </span>5.20 GBP <br><span>Expected Delivery Day : </span>9</div></li></ol></div><a href="/p/deal"><span>Deal</span></a></div>`;
+const PAGES = {"/p/loc": LOC, "/p/sales": SALES, "/p/whinv": WHINV, "/p/b2b": B2BIN};
 const b = await chromium.launch(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {});
 const p = await b.newPage();
 await p.route("http://dash.test/**", r => { const u = new URL(r.request().url());
@@ -37,5 +38,8 @@ check("shop space from the cards", st("London").area === 75 && st("Nottingham").
 const w = (got.warehouses || [])[0] || {items: []};
 check("warehouse stock summed per product", w.name === "Nottingham Warehouse" && w.area === 500 && (w.items.find(i => i.name === "Apple Juice") || {}).qty === 10320, JSON.stringify(got.warehouses));
 check("warehouse rent", got.whRent === 4, String(got.whRent));
+const deals = await p.evaluate(async () => { const r = document.getElementById("ff-live").shadowRoot; r.querySelector('[data-tab="deals"]').click(); await new Promise(z => setTimeout(z, 300)); r.querySelector('button[data-b2b="check"]').click();
+  for (let i = 0; i < 50 && !/Apple Juice/.test(r.querySelector('[data-f="deals"]').textContent); i++) await new Promise(z => setTimeout(z, 200)); return r.querySelector('[data-f="deals"]').textContent.replace(/\s+/g, " "); });
+check("B2B deals use the product cost from Configuration when the dashboard has no Cost lines", /Apple Juice/.test(deals) && !/no cost per unit/.test(deals), deals.slice(0, 300));
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 await b.close(); process.exit(fails ? 1 : 0);

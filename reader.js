@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.10", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.11", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -628,6 +628,8 @@
     o.state = /We participated/i.test(t) ? "done" : /Taken by others/i.test(t) ? "gone" : /\b(won|lost|accepted|awarded|expired|closed)\b/i.test(t) ? "done" : o.kind === "bid" && !bid ? "done" : "open";
     return o;
   };
+  const costsNow = () => { const c = dash().costs || {}; if (Object.keys(c).length) return c;   // the 2026-11 dashboard has no "Cost - <product>" lines: use Configuration's product costs
+    const ps = (D && D.products || []).filter(p => p.cost > 0), nm1 = ps.map(p => p.name); return Object.fromEntries(ps.filter(p => !nm1.some(y => y !== p.name && y.startsWith(p.name))).map(p => [p.name, p.cost])); };
   const costOf = (costs, name) => { for (const k in costs) if (name && (name === k || name.startsWith(k))) return costs[k]; return null; };
   const stockOf = name => (D && D.warehouses || []).reduce((t, w) => t + (w.items || []).filter(it => it.name === name).reduce((a, it) => a + (it.qty || 0), 0), 0);
   const judge = (o, costs, used) => {
@@ -643,7 +645,7 @@
   };
   const b2bCheck = async () => {
     B2B.used = true; B2B.err = ""; paint();
-    const h = await page("MENU2_B2Bincm"), costs = dash().costs || {}, used = {};
+    const h = await page("MENU2_B2Bincm"), costs = costsNow(), used = {};
     B2B.offers = offerCards(dom(h)).map(parseOffer).filter(o => o.id).map(o => {
       const v = judge(o, costs, used); if (v.go) used[o.product] = (used[o.product] || 0) + o.qty; return {...o, v};
     });
@@ -973,7 +975,7 @@
   const owedOf = prod => Object.values(BIDS.rows).map(fin).filter(o => o.so && o.result === "won" && !o.deliveredDay && prodIs(o.product, prod)).reduce((t, o) => t + Math.max(0, (o.qty || 0) - (o.allocated || 0)), 0);
   const snapSaid = new Set(), snapIds = new Set();
   const snap = async (day, {h, cards}) => {
-    const rec = BOT.days[dayKey(day)] = BOT.days[dayKey(day)] || newRec(), t0 = seenDay === day && dayAt ? dayAt : Date.now(), costs = dash().costs || {};
+    const rec = BOT.days[dayKey(day)] = BOT.days[dayKey(day)] || newRec(), t0 = seenDay === day && dayAt ? dayAt : Date.now(), costs = costsNow();
     const p = BOT.plans[day] || BOT.plans[day - 1] || {}, floors = p.floors || p.b2bBidFloor || {}, used = {}, go = [];
     for (const x of cards) {
       const o = x.o, all = B2B.mode === "all"; if (o.state !== "open" || all && snapIds.has(day + ":" + o.id)) continue;
