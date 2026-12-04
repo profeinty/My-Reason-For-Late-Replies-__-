@@ -30,10 +30,10 @@ const b = await chromium.launch(process.env.CHROMIUM ? {executablePath: process.
 const sh = s => `document.getElementById('ff-live').shadowRoot.querySelector('${s}')`;
 let fails = 0;
 const check = (name, ok, extra = "") => { console.log(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " :: " + extra : ""}`); if (!ok) fails++; };
-const open = async (fail = "", mem = MEM, extra = "") => {   // extra: more of the stand-in game (&so=1 orders to ship, &wfg=1 goods in the warehouse, &mach=1 machines, &cash=)
-  await (await fetch(BASE + "/reset?fail=" + fail + extra)).text();
+const open = async (fail = "", mem = MEM, extra = "", reset = true) => {   // extra: more of the stand-in game (&so=1 orders to ship, &wfg=1 goods in the warehouse, &mach=1 machines, &cash=)
+  if (reset) await (await fetch(BASE + "/reset?fail=" + fail + extra)).text();
   const ctx = await b.newContext({viewport: {width: 1200, height: 900}});
-  await ctx.addInitScript(m => { try { localStorage.setItem("ff-reader:" + location.host + ":14", m); } catch (e) {} }, JSON.stringify(mem));
+  await ctx.addInitScript(m => { try { localStorage.setItem("ff-reader:" + location.host + ":14", m); } catch (e) {} window.__FF_TEAM = location.origin + "/team"; }, JSON.stringify(mem));
   const p = await ctx.newPage(), errs = [], logs = [];
   p.on("pageerror", e => errs.push(e.message)); p.on("console", m => logs.push(m.text()));
   await p.goto(BASE + "/game.html");
@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.13/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.14/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -706,6 +706,29 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("RO the Bot tab warns how many steps the role left to teammates", warn.includes(`left ${rest.length} steps`) && /Everything/.test(warn), warn);
   check("RO no page errors", !errs.length, errs.join("; "));
   await ctx.close();
+}
+{ // TM: a team shares one plan. The leader's bot (Marketing role) posts its calculator plan to the team note; a teammate's bot (Orders role) runs from it.
+  // Each bot says on the note what it covers and did; the leader also does parts no teammate's bot covers (B2B here), a teammate never does.
+  const pl = only(s => ["buy_store", "marketing", "b2b"].includes(s.section), {planId: "test-team"});
+  const A = await open("", {...MEM, role: "market"}, "&m14=1&cash=2000000");
+  await click(A.p, '[data-bot="teamnew"]'); await A.p.waitForFunction(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14") || "{}").team);
+  const code = (await memOf(A.p)).team;
+  const B = await open("", {...MEM, role: "orders", team: code}, "", false);
+  await click(B.p, '[data-bot="go"]'); await B.p.waitForTimeout(1500);
+  await A.p.evaluate(pl => window.__ff.plan(pl), pl); await click(A.p, '[data-bot="go"]'); await runDone(A.p); await runDone(B.p);
+  const SA = await steps(A.p), SB = await steps(B.p), st = (S, sec) => S.filter(s => s.sec === sec);
+  for (const s of [...SA.map(s => ({...s, b: "A"})), ...SB.map(s => ({...s, b: "B"}))]) console.log("  ", s.b, s.sec, s.id, "=>", s.st, "|", s.why);
+  check("TM teammate's bot runs the leader's plan", await B.p.evaluate(() => (window.__ff.bot.plans[5] || {}).from) === "team" && st(SB, "buy_store").some(s => s.st === "done"), SB.map(s => s.id + ":" + s.st).join(" "));
+  check("TM leader does its own part and the part nobody covers", st(SA, "marketing").every(s => s.st === "done") && st(SA, "b2b").length && st(SA, "b2b").every(s => s.st === "done"), SA.map(s => s.id + ":" + s.st + " " + s.why).join(" | "));
+  check("TM leader leaves store stock to the teammate's bot", st(SA, "buy_store").every(s => s.st === "skipped" && /teammate/.test(s.why)), st(SA, "buy_store").map(s => s.why).join(" | "));
+  check("TM teammate never does parts outside its role", ["marketing", "b2b"].every(k => st(SB, k).every(s => s.st === "skipped")), SB.map(s => s.id + ":" + s.st).join(" "));
+  await B.p.waitForTimeout(1500);
+  const note = await (await fetch(BASE + "/team/" + code)).json(), bots = Object.values(note.bots || {});
+  check("TM both bots post what they did today", bots.length === 2 && bots.every(x => x.day === 5 && x.done > 0), JSON.stringify(note.bots));
+  const pane = await A.p.evaluate(new Function(`return ${sh('[data-f="team"]')}.innerText`));
+  check("TM the Bot tab lists the team's bots", /Orders and space/.test(pane) && /day 5/.test(pane), pane);
+  check("TM no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs].join("; "));
+  await A.ctx.close(); await B.ctx.close();
 }
 await b.close();
 console.log(fails ? `${fails} FAILED` : "ALL PASS"); process.exit(fails ? 1 : 0);

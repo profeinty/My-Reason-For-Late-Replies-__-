@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.13", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.14", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -772,7 +772,19 @@
   // team roles: each teammate's bot runs only its part of the plan, so two bots never do the same step
   const ROLES = {all: ["Everything", null], orders: ["Orders and space", ["rent_shop", "rent_wh", "buy_store", "buy_raw", "buy_wh_goods", "machine", "price", "other"]],
     deals: ["B2B deals", ["b2b"]], market: ["Marketing and Web Market", ["marketing", "ecom"]]};
-  const roleHas = sec => { const r = (ROLES[mem.role] || ROLES.all)[1]; return !r || r.includes(sec); };
+  const roleOwn = (role, sec) => { const r = (ROLES[role] || ROLES.all)[1]; return !r || r.includes(sec); };
+  // team note: one shared online JSON note per team (code in mem.team). The leader's bot puts its calculator plan there; every bot says what it covers and did
+  const TEAMURL = () => window.__FF_TEAM || "https://jsonblob.com/api/jsonBlob", TEAM = {data: null, at: 0, err: "", q: Promise.resolve()};
+  const botId = () => { if (!mem.botId) { mem.botId = Math.random().toString(36).slice(2, 10); save(); } return mem.botId; };
+  const teamFetch = (method, body) => fetch(mem.team ? `${TEAMURL()}/${encodeURIComponent(mem.team)}` : TEAMURL(), {method, cache: "no-store", headers: {"Content-Type": "application/json", Accept: "application/json"}, body: body && JSON.stringify(body)});
+  const teamGet = async () => { if (!mem.team) return null; try { const r = await teamFetch("GET"); if (!r.ok) throw new Error("the team note answered " + r.status); TEAM.data = await r.json(); TEAM.at = Date.now(); TEAM.err = ""; } catch (e) { TEAM.err = e.message; } return TEAM.data; };
+  const teamPut = f => TEAM.q = TEAM.q.then(async () => { if (!mem.team) return; const d = await teamGet(); if (!d) return; f(d); const r = await teamFetch("PUT", d); if (r.ok) TEAM.data = d; else TEAM.err = "the team note answered " + r.status; paint(); }).catch(e => { TEAM.err = e.message; });
+  const teamNew = async () => { delete mem.team; const r = await teamFetch("POST", {v: 1, bots: {}}); if (!r.ok) throw new Error("the team note answered " + r.status);
+    const id = r.headers.get("x-jsonblob-id") || (r.headers.get("location") || "").split("/").pop(); if (!id) throw new Error("the team note gave no code back"); mem.team = id; mem.teamLead = true; save(); return id; };
+  const teamHi = (day, k) => teamPut(d => { d.bots = d.bots || {}; d.bots[botId()] = {...(d.bots[botId()] || {}), name: mem.me || "", role: mem.role || "all", lead: !!mem.teamLead, day, at: Date.now(), ...(k || {})}; });
+  const teamWho = sec => Object.entries((TEAM.data || {}).bots || {}).filter(([id, x]) => id !== botId() && x && Date.now() - x.at < 180000 && roleOwn(x.role, sec)).map(([, x]) => x.name || ROLES[x.role] && ROLES[x.role][0] || "a teammate")[0];
+  // a part outside this bot's role is left to teammates; with a team note the leader's bot does the parts no teammate's bot covers
+  const roleHas = sec => roleOwn(mem.role, sec) || (!!mem.team && !!mem.teamLead && !teamWho(sec));
   const BOT = {on: false, busy: false, prepping: false, cut: false, loop: null, say: "", note: "", warn: "", plans: {}, run: null, days: {},
     pages: {}, forms: {}, expect: [], fails: 0, prepDay: 0, startAt: 0, dry: false, checking: false, check: [], checkAt: 0, askAt: 0};
   const dayKey = d => BOT.dry ? "p" + d : d;
@@ -809,11 +821,13 @@
     if (p.v != null && +p.v !== 1) return `Plan version ${p.v} isn't known to this reader.`;
     if (p.mode && TAG && String(p.mode) !== TAG) return `That plan is for Mode ${p.mode}, this game is Mode ${TAG}.`;
     if (from !== "pasted" && p.source != null && p.source !== "game") return "";
+    if (from === "calculator" && mem.team && !mem.teamLead && !TEAM.err) return "";   // on a team, a teammate's bot runs the leader's plan, not its own calculator's
     const seen = {}, steps = p.steps.filter(s => s && typeof s === "object" && !s.notSentToBot).map(toStep).map(s => { const k = seen[s.id] = (seen[s.id] || 0) + 1; if (k > 1) s.id += "#" + k; return s; })
       .sort((a, b) => (a.slot === "later") - (b.slot === "later") || a.seq - b.seq);
     const day = +p.day; BOT.plans[day] = {...p, day, steps, got: Date.now(), from};
     for (const a of headsOf(BOT.plans[day])) if (!headsSaid.has(a.id)) { headsSaid.add(a.id); log("Heads-up from the calculator: " + a.text); }
     for (const d of Object.keys(BOT.plans)) if (+d < day - 2) delete BOT.plans[d];
+    if (mem.team && mem.teamLead && from !== "team") teamPut(d => { d.plan = p; d.planAt = Date.now(); d.planBy = botId(); });
     paint(); return "";
   };
 
@@ -1821,6 +1835,7 @@
   };
   const botDay = async (day, plan, fast) => {
     const key = dayKey(day), rec = BOT.days[key] = BOT.days[key] || newRec();
+    if (mem.team && !BOT.dry) await teamGet();   // who covers what, fresh, before the role decides the skips
     if (!rec.pass) rec.t0 = Math.max(seenDay === day ? dayAt : 0, BOT.startAt);
     if (rec.cash0 == null) rec.cash0 = cashToday();
     const steps = plan.steps.filter(s => !fast || (s.sec === "b2b" && s.act !== "ship")).map(s => ({...s, state: "", why: "", deps: [...s.deps]})), used = {}, mine = fast ? [] : whMine(steps);
@@ -1833,6 +1848,7 @@
     if (run.stale) { run.notes.push(run.stale); log(`Bot: day ${day}: ${run.stale}, so the plan waits${link.state === "linked" ? ": asking the calculator for a fresh one" : ""}.`); ask(); }
     else {
       const only = plan.rescue === true || plan.ok === false;
+      if (plan.ok === false && plan.rescue !== true) BOT.warn = `Day ${day}: the calculator's plan failed its own checks (${(plan.checks || []).filter(c => !c.ok && c.id !== "time").map(c => c.msg).join("; ") || "no detail"}), so only must-do steps run. Check the calculator.`;
       for (const s of mine) if (!rec.tried.has(s.id)) mark(s, "skipped", s.$why);
       for (const s of steps) {
         if (s.state) continue;
@@ -1840,11 +1856,11 @@
         else if (!RUN[s.sec]) mark(s, "skipped", `the bot doesn't know “${s.section || "?"}” steps`);
         else if (ACTS[s.sec] && !ACTS[s.sec].includes(s.act)) mark(s, "skipped", s.sec === "machine" && /^(set|switch|pause)$/.test(s.act) ? "setting what a machine makes isn't mapped yet (no game with a machine seen so far): do it in the game"
           : `the bot doesn't know “${s.act || "?"}” for ${secName(s.sec).toLowerCase()}`);
-        else if (!roleHas(s.sec)) mark(s, "skipped", `a teammate's bot does this part (this bot's role: ${ROLES[mem.role][0]})`);
+        else if (!roleHas(s.sec)) mark(s, "skipped", `a teammate's bot does this part (${teamWho(s.sec) ? teamWho(s.sec) + ", " : ""}this bot's role: ${ROLES[mem.role][0]})`);
         else if (only && !s.must) mark(s, "skipped", plan.rescue === true ? "cash is short today: only the must-do steps" : "the plan's own checks didn't all pass: only the must-do steps");
       }
     }
-    const left = steps.filter(s => s.state === "skipped" && /^a teammate's bot/.test(s.why || ""));   // say it loudly: with no teammate on those parts, nothing gets bought
+    const left = steps.filter(s => s.state === "skipped" && /^a teammate's bot/.test(s.why || "") && !(mem.team && (teamWho(s.sec) || !mem.teamLead)));   // say it loudly: with no teammate on those parts, nothing gets bought
     if (left.length) BOT.warn = `Day ${day}: role “${ROLES[mem.role][0]}” left ${left.length} steps (${[...new Set(left.map(s => secName(s.sec)))].join(", ")}) to teammates' bots. If no teammate runs them, set Role to Everything.`;
     log(`Bot: ${BOT.dry ? "practice, " : ""}day ${day}${rec.pass > 1 ? ` (pass ${rec.pass})` : ""}, ${steps.filter(s => !s.state).length} steps from ${plan.from === "pasted" ? "a pasted plan" : "the calculator"}.`);
     const todo = run.stale ? [] : steps.filter(s => !s.state), isDone = id => rec.done.has(id) || steps.some(x => x.id === id && x.state === "done");
@@ -1894,6 +1910,7 @@
     const sum = run.stale ? `Day ${day}: the plan doesn't match the game (${run.stale}). ${plan.from === "pasted" ? "Paste a fresh plan." : "Waiting for a fresh plan from the calculator…"}`
       : fast ? `Day ${day}: B2B deals out in ${sec(run.out)} (${[k.checking && `${k.checking} sent, being checked`, `${k.done || 0} done`, `${k.skipped || 0} skipped`, `${k.failed || 0} failed`].filter(Boolean).join(", ")}). The rest of the plan next…`
       : `Day ${day} ${rec.complete ? "done" : "stopped"}: orders out in ${sec(run.out)}, all done in ${sec(run.took)}${run.took > run.limit ? ` (over the ${sec(run.limit)} target)` : ""}: ${k.done || 0} done, ${k.skipped || 0} skipped, ${k.failed || 0} failed.${topWhy(steps)}`;
+    if (mem.team && !BOT.dry && !run.stale && !fast) teamHi(day, {done: k.done || 0, skipped: k.skipped || 0, failed: k.failed || 0, why: topWhy(steps).replace(/^ Skipped mostly because: /, "").replace(/\.$/, "")});
     if (!BOT.dry && !run.stale && ran && !fast) toCalc({ff: "runEnd", day, done: k.done || 0, skip: k.skipped || 0, fail: k.failed || 0, sec: Math.round(run.took/100)/10, out: Math.round(run.out/100)/10, approved: Object.values(run.apr || {}).reduce((a, b) => a + b, 0)});
     if (ran || run.stale || rec.pass === 1) { log("Bot: " + sum); if (BOT.on) BOT.say = sum + (rec.complete ? ` Waiting for day ${day + 1}…` : ""); }
     if (!BOT.dry) botSave(); paint();
@@ -1940,7 +1957,9 @@
       if (dayRead !== day || (salesWait && salesWait.day === day && Date.now() - dayAt < 8000)) { if (!BOT.prepping) botSay(`Day ${day}: waiting for the day's data…`); await sleep(150); continue; }
       if (readyDay !== day) { readyDay = day; readyAt = Date.now(); }
       const since = lap.day === day ? Math.max(lap.full || 0, lap.sales || 0, lap.read || 0) : 0, waited = Date.now() - readyAt;
+      if (!p && mem.team && !mem.teamLead && Date.now() - TEAM.at > 1500) { const d = await teamGet(); if (d && d.plan && +d.plan.day === day && d.planBy !== botId()) { const bad = takePlan(d.plan, "team"); if (bad) log("Bot: team plan: " + bad); continue; } }
       if (!p || (p.from !== "pasted" && p.got < since && waited < 8000)) {
+        if (mem.team && !mem.teamLead && !TEAM.err) { botSay(`Waiting for the leader's plan for day ${day} on the team note.`); await sleep(150); continue; }   // the note can't be reached: this bot's own calculator plans instead
         if (waited > 3000) ask();
         if (!BOT.prepping || waited >= 8000) { const why = link.state === "linked" ? waited < 30000 ? "" : `the calculator is linked but sent no plan for today: ${link.via === "frame" ? "show it (bottom left)" : "open its tab"} to see why` : waited < 8000 && !link.locked ? "" : calcWhy();
           botSay(`Waiting for the calculator plan for day ${day}.${why ? " " + why[0].toUpperCase() + why.slice(1) + "." : ""}`); }
@@ -1963,6 +1982,7 @@
     if (BOT.on || stopped) return;
     Object.assign(BOT, {on: true, fails: 0, cut: false, prepDay: 0, startAt: Date.now(), note: "", say: "Starting…", askAt: 0}); log(BOT.dry ? "Bot on, practice: nothing is sent." : "Bot on."); paint();
     if (ready && $id("MENU2_B2Bincm")) quiet(readOffers, "B2B offers").then(deliver);
+    if (mem.team && !BOT.dry) teamHi(today() || 0);
     if (link.state === "linked") toCalc({ff: "botHello", v: 1});
     else if (link.win && calcWin() === link.win) hello();
     else if ((BOT.plans[today()] || {}).from !== "pasted" && linkCalc(!!click) && link.via === "tab") BOT.note = "Opened the calculator in its own tab: unlock it there if it asks. Its plan comes back here.";
@@ -2116,6 +2136,7 @@
       <div class="pane" data-t="bot"><button class="a big go" data-bot="go" data-f="botgo"></button>
       <div class="r"><button class="a" data-bot="check" data-f="botcheck">Check the screens</button><button class="a" data-bot="report">Copy report</button><label class="k"><input type="checkbox" data-bot="dry" data-f="botdry"> Practice: do everything but send</label></div><div class="r"><label class="k"><input type="checkbox" data-bot="auto" data-f="botauto"> Run by itself: start now and every time the game opens (this computer)</label></div>
       <div class="r"><label class="k">Role <select data-bot="role" data-f="botrole">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}">${r[0]}</option>`).join("")}</select></label></div>
+      <div class="r"><label class="k">Team code <input data-bot="team" data-f="botteam" placeholder="paste the leader's code" style="width:11em"></label><button class="a" data-bot="teamnew">New code (I lead)</button></div><p class="k" data-f="team"></p>
       <div class="r"><label class="k"><input type="checkbox" data-bot="snap" data-f="botsnap"> <span data-f="snaptext">Take fixed-price B2B deals the moment a day starts, from 4/10 of the game</span></label></div>
       <details><summary class="k">Warehouse space: <span data-f="whsum">the calculator decides</span></summary><div class="r"><select data-wh="city" data-f="whcity" aria-label="Warehouse"></select>
       <input type="number" min="500" step="500" data-wh="m2" placeholder="m²" aria-label="Square metres" style="width:7em"><select data-wh="term" aria-label="Contract"><option value="">its contract now</option><option value="1">1-day contract</option><option value="7">7-day contract</option><option value="30">30-day contract</option></select>
@@ -2151,6 +2172,10 @@
     const bd = root.querySelector('[data-f="botdry"]'); bd.checked = BOT.dry; bd.disabled = BOT.on || !!BOT.loop;
     const ba = root.querySelector('[data-f="botauto"]'); ba.checked = !!mem.auto; ba.disabled = BOT.dry;
     root.querySelector('[data-f="botsnap"]').checked = mem.snap !== false; root.querySelector('[data-f="botrole"]').value = ROLES[mem.role] ? mem.role : "all";
+    const tb = root.querySelector('[data-f="botteam"]'); if (tb !== root.activeElement && tb.value !== (mem.team || "")) tb.value = mem.team || "";
+    put('[data-f="team"]', !mem.team ? "No team code: this bot plans with its own calculator. The leader presses New code and sends it to teammates; they paste it here."
+      : esc(`${mem.teamLead ? "You lead: your calculator's plan goes to the team." : "Your bot runs the leader's plan."}${TEAM.err ? " Team note: " + TEAM.err + "." : ""} `) + Object.entries((TEAM.data || {}).bots || {}).sort((a, b) => b[1].at - a[1].at).map(([id, x]) =>
+        `<br>${esc(`${id === botId() ? "This bot" : x.name || "A teammate"}${x.lead ? " (leader)" : ""}: ${(ROLES[x.role] || ROLES.all)[0]}, day ${x.day ?? "?"}${x.done != null ? `, ${x.done} done, ${x.skipped} skipped, ${x.failed} failed${x.why ? ". " + x.why : ""}` : ""}, ${Math.round((Date.now() - x.at)/1000)} s ago`)}`).join(""));
     put('[data-f="snaptext"]', `Take fixed-price B2B deals the moment a day starts, ${snapFrom() ? `from day ${n(snapFrom())} (4/10 of the game)` : "from 4/10 of the game"}`);
     const W = Object.entries(mem.whUser || {}), cities = whCities();
     put('[data-f="whsum"]', W.length ? esc(W.map(([k, u]) => `${k} ${n(u.m2)} m²`).join(", ")) : "the calculator decides");
@@ -2164,6 +2189,7 @@
   }
   root.addEventListener("change", e => {
     if (e.target.dataset && e.target.dataset.bot === "auto") { mem.auto = !!e.target.checked; save(); log(mem.auto ? "Bot: runs by itself from now on, every time the game opens." : "Bot: starts only when you press Start."); if (mem.auto && !BOT.dry) botStart(true); paint(); return; }
+    if (e.target.dataset && e.target.dataset.bot === "team") { const v = e.target.value.trim(); if (v) { mem.team = v; mem.teamLead = false; } else delete mem.team; save(); log(v ? `Bot: joined team note ${v}: runs the leader's plan.` : "Bot: left the team note."); if (v) teamGet().then(paint); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "role") { mem.role = e.target.value; save(); log(`Bot: role ${ROLES[mem.role][0]}${mem.role === "all" ? "" : ": the other parts of the plan are left to teammates' bots"}.`); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "snap") { mem.snap = !!e.target.checked; save(); log(mem.snap ? "Bot: takes fixed-price B2B deals the moment a day starts (from 4/10 of the game)." : "Bot: B2B deals only from the calculator's plan."); paint(); return; }
     if (e.target.dataset && e.target.dataset.bot === "dry") { if (!BOT.on && !BOT.loop) BOT.dry = !!e.target.checked; paint(); return; }
@@ -2174,6 +2200,7 @@
   root.addEventListener("click", async e => {
     const bb = e.target.closest("button[data-bot]");
     if (bb) { const k = bb.dataset.bot; if (k === "go") { if (BOT.on) botStop("Stopped."); else botStart(true); } if (k === "stop") botStop("Stopped."); if (k === "load") loadPaste(); if (k === "check") botCheck().catch(e => log("Bot check: " + e.message));
+      if (k === "teamnew") { try { const id = await teamNew(); log(`Bot: new team code ${id}: send it to teammates; this bot leads.`); if (BOT.on) teamHi(today() || 0); } catch (err) { note = "Couldn't make a team code: " + err.message; noteAt = Date.now(); } }
       if (k === "report") { const okc = await copyText(ffReport()); note = okc ? "Copied the report: paste it in the FF project chat." : "Couldn't copy here. On a computer, type copy(__ff.report()) in the Console."; noteAt = Date.now(); }
       paint(); return; }
     const wb = e.target.closest("button[data-wh]");
@@ -2229,7 +2256,7 @@
     busy = ""; paint();
   };
   async function next(){
-    if (newGame) { newGame = false; mem = Object.fromEntries(["gapFloors", "auto", "calcTab", "snap", "role"].filter(k => mem[k] != null).map(k => [k, mem[k]])); save();
+    if (newGame) { newGame = false; mem = Object.fromEntries(["gapFloors", "auto", "calcTab", "snap", "role", "team", "teamLead", "botId"].filter(k => mem[k] != null).map(k => [k, mem[k]])); save();
       D = null; ready = false; dayRead = 0; sentBody = lastSig = ""; b2bSeries = salesWait = null; stale = ""; lap = {day: 0};
       BIDS = {rows: {}, team: ""}; bidsSave(); WEB.rows = []; WEB.post = null; APR = {day: 0}; APRX = []; aprSave(); log("A new game: starting over."); }
     if (!seenDay) return false;

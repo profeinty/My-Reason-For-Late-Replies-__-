@@ -296,12 +296,20 @@ const onRow = b => {   // the approve and cancel buttons of a Transactions row
   t.status = t.type === "PO" ? "PO Issued" : /Rental/.test(t.what) ? "Under Contract" : "Approved"; t.by = ME; t.okDay = S.day; S.approved.push(t.id);
   return `<span class="badge bg-success">${t.status}</span>`;
 };
+const TEAMS = {}; let TEAMN = 0;
 http.createServer((req, res) => {
   const u = new URL(req.url, "http://x"), q = u.searchParams; let body = "";
   req.on("data", c => body += c);
   req.on("end", () => {
     const send = (t, type = "text/html; charset=utf-8") => { res.writeHead(200, {"Content-Type": type, "Cache-Control": "no-store"}); res.end(t); };
     if (/PRC|PRICE/i.test([...q.getAll("cmd"), ...new URLSearchParams(body).getAll("cmd")].join(" "))) log.push({t: Date.now(), m: "PRICE", q: u.search});   // must never happen
+    if (u.pathname.startsWith("/team")) {   // a stand-in for the team's online note (jsonblob.com: POST makes one, GET reads, PUT replaces)
+      const id = u.pathname.split("/")[2];
+      if (req.method === "POST" && !id) { const k = "t" + (++TEAMN); TEAMS[k] = body; res.writeHead(201, {"Content-Type": "application/json", Location: "/team/" + k, "x-jsonblob-id": k}); return res.end(body); }
+      if (!id || !(id in TEAMS)) { res.writeHead(404); return res.end(); }
+      if (req.method === "PUT") TEAMS[id] = body;
+      return send(TEAMS[id], "application/json");
+    }
     if (u.pathname === "/reader.js") return send(fs.readFileSync(READER, "utf8"), "text/javascript; charset=utf-8");
     if (u.pathname === "/game.html") return send(S.m14 ? GAME.replace(/<a id="MENU2_retail_media"[^>]*>Media<\/a>/, "") : GAME);   // Mode 14 has no Media menu
     if (u.pathname === "/dash") return send(dash());
