@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.11", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.12", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1844,6 +1844,8 @@
         else if (only && !s.must) mark(s, "skipped", plan.rescue === true ? "cash is short today: only the must-do steps" : "the plan's own checks didn't all pass: only the must-do steps");
       }
     }
+    const left = steps.filter(s => s.state === "skipped" && /^a teammate's bot/.test(s.why || ""));   // say it loudly: with no teammate on those parts, nothing gets bought
+    if (left.length) BOT.warn = `Day ${day}: role “${ROLES[mem.role][0]}” left ${left.length} steps (${[...new Set(left.map(s => secName(s.sec)))].join(", ")}) to teammates' bots. If no teammate runs them, set Role to Everything.`;
     log(`Bot: ${BOT.dry ? "practice, " : ""}day ${day}${rec.pass > 1 ? ` (pass ${rec.pass})` : ""}, ${steps.filter(s => !s.state).length} steps from ${plan.from === "pasted" ? "a pasted plan" : "the calculator"}.`);
     const todo = run.stale ? [] : steps.filter(s => !s.state), isDone = id => rec.done.has(id) || steps.some(x => x.id === id && x.state === "done");
     for (let i = 0; i < todo.length;) {

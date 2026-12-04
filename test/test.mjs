@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.11/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.12/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -700,6 +700,8 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("RO deals role runs the B2B steps", mine.length > 0 && mine.every(s => s.st === "done"), mine.map(s => s.id + ":" + s.st + " " + s.why).join(" | "));
   check("RO and leaves the rest to teammates", rest.length > 0 && rest.every(s => s.st === "skipped" && /teammate/.test(s.why)), rest.map(s => s.id + ":" + s.st + " " + s.why).join(" | "));
   check("RO role shown in the Bot tab", await p.evaluate(new Function(`return ${sh('[data-f="botrole"]')}.value`)) === "deals");
+  const warn = await p.evaluate(() => window.__ff.bot.warn || "");
+  check("RO the Bot tab warns how many steps the role left to teammates", warn.includes(`left ${rest.length} steps`) && /Everything/.test(warn), warn);
   check("RO no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
