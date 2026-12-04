@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.12", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.13", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1893,12 +1893,16 @@
     const k = steps.filter(s => s.why !== "done earlier today" && s.why !== "tried earlier today").reduce((a, s) => (a[s.state] = (a[s.state] || 0) + 1, a), {}), ran = steps.some(s => s.final || s.state === "checking");
     const sum = run.stale ? `Day ${day}: the plan doesn't match the game (${run.stale}). ${plan.from === "pasted" ? "Paste a fresh plan." : "Waiting for a fresh plan from the calculator…"}`
       : fast ? `Day ${day}: B2B deals out in ${sec(run.out)} (${[k.checking && `${k.checking} sent, being checked`, `${k.done || 0} done`, `${k.skipped || 0} skipped`, `${k.failed || 0} failed`].filter(Boolean).join(", ")}). The rest of the plan next…`
-      : `Day ${day} ${rec.complete ? "done" : "stopped"}: orders out in ${sec(run.out)}, all done in ${sec(run.took)}${run.took > run.limit ? ` (over the ${sec(run.limit)} target)` : ""}: ${k.done || 0} done, ${k.skipped || 0} skipped, ${k.failed || 0} failed.`;
+      : `Day ${day} ${rec.complete ? "done" : "stopped"}: orders out in ${sec(run.out)}, all done in ${sec(run.took)}${run.took > run.limit ? ` (over the ${sec(run.limit)} target)` : ""}: ${k.done || 0} done, ${k.skipped || 0} skipped, ${k.failed || 0} failed.${topWhy(steps)}`;
     if (!BOT.dry && !run.stale && ran && !fast) toCalc({ff: "runEnd", day, done: k.done || 0, skip: k.skipped || 0, fail: k.failed || 0, sec: Math.round(run.took/100)/10, out: Math.round(run.out/100)/10, approved: Object.values(run.apr || {}).reduce((a, b) => a + b, 0)});
     if (ran || run.stale || rec.pass === 1) { log("Bot: " + sum); if (BOT.on) BOT.say = sum + (rec.complete ? ` Waiting for day ${day + 1}…` : ""); }
     if (!BOT.dry) botSave(); paint();
   };
 
+  const topWhy = steps => {   // so a day of skips says why in the log, not only how many
+    const c = {}; for (const s of steps) if (s.state === "skipped" && s.why && !/earlier today$/.test(s.why)) { const w = s.why.replace(/\d[\d,.]*/g, "#"); c[w] = c[w] || [0, s.why]; c[w][0]++; }
+    const t = Object.values(c).sort((a, b) => b[0] - a[0])[0]; return t ? ` Skipped mostly because: ${t[1]} (${t[0]}).` : "";
+  };
   const botPrep = async day => {
     BOT.prepping = true;
     const p = BOT.plans[day] || Object.values(BOT.plans).sort((a, b) => b.day - a.day)[0], parts = new Set(p ? p.steps.map(s => s.sec) : SECTIONS.map(x => x[0]));
