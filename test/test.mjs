@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.15/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.16/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -642,6 +642,16 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const L = await server();
   check("Z the report's buy link never opened", !L.log.some(x => /MKT_REPORT/.test((x.cmd || "") + (x.q || ""))));
   check("Z no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // M14x: Configuration's product costs can be in another currency than the game's vendors (HKD game 2026-12-04: vendor 32.59 vs Configuration 4.28):
+  // the reader scales the setup's costs and prices by the vendor-to-Configuration ratio, so the calculator plans with prices the vendor really asks
+  const mem = {...MEM, setup: {...MEM.setup, products: MEM.setup.products.map(p => ({...p, cost: p.cost/7.6, price: p.price/7.6}))}};
+  const {ctx, p, errs} = await open("", mem, "&m14=1&cash=2000000");
+  await p.waitForFunction(() => (window.__ff.data().products || []).some(x => x.name === "Americano" && x.cost > 5), null, {timeout: 30000}).catch(() => {});
+  const ps = await p.evaluate(() => (window.__ff.data().products || []).map(x => x.name + " " + x.cost + "/" + x.price));
+  check("M14x costs follow the vendor's currency (Americano 10 at the vendor)", ps.some(x => /^Americano 10\//.test(x)) && ps.some(x => /^Hot Chocolate 13\//.test(x)), ps.join(", "));
+  check("M14x no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box
