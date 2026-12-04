@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.14/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.15/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -370,6 +370,16 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const S = await p.evaluate(() => window.__ff.bot.run.steps.map(s => ({id: s.id, st: s.state, why: s.why}))), on = await p.evaluate(() => window.__ff.bot.on), L = await server();
   check("Q3 2 failed shipments stop the bot", !on && S.filter(s => /^auto:/.test(s.id) && s.st === "failed").length === 2 && L.log.filter(x => x.m === "POST" && x.cmd === "B2BECM_SOS_ALLOC_FAST").length === 2, JSON.stringify(S));
   check("Q3 no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // Q5: the Mode 14 allocate screen (live 2026-12-04): prodData is {...prodDataOri} and the place is the variable orderType
+  const {ctx, p, errs} = await open("", MEM, "&so=1&m14=1");
+  await p.evaluate(() => window.__ff.orders());
+  await p.evaluate(pl => window.__ff.plan(pl), {...PLAN, steps: []});
+  await click(p, '[data-bot="go"]'); await runDone(p);
+  const S = await p.evaluate(() => window.__ff.bot.run.steps.map(s => ({id: s.id, st: s.state, why: s.why}))), L = await server(), al = L.log.filter(x => x.m === "POST" && x.cmd === "B2BECM_SOS_ALLOC_FAST");
+  check("Q5 Mode 14 allocate screen: ships with the place B2B", S.some(s => s.id === "auto:ship:701" && s.st === "done") && al.some(x => /%22to%22%3A%22B2B%22|"to":"B2B"/.test(x.body)), JSON.stringify(S));
+  check("Q5 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // Q4: an allocate screen the bot doesn't know is skipped, not a failure: nothing is sent, the bot keeps going, and the screen is kept for mapping
@@ -723,8 +733,11 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("TM leader leaves store stock to the teammate's bot", st(SA, "buy_store").every(s => s.st === "skipped" && /teammate/.test(s.why)), st(SA, "buy_store").map(s => s.why).join(" | "));
   check("TM teammate never does parts outside its role", ["marketing", "b2b"].every(k => st(SB, k).every(s => s.st === "skipped")), SB.map(s => s.id + ":" + s.st).join(" "));
   await B.p.waitForTimeout(1500);
-  const note = await (await fetch(BASE + "/team/" + code)).json(), bots = Object.values(note.bots || {});
-  check("TM both bots post what they did today", bots.length === 2 && bots.every(x => x.day === 5 && x.done > 0), JSON.stringify(note.bots));
+  const msgs = (await (await fetch(BASE + "/team/" + code + "/json?poll=1")).text()).split("\n").filter(Boolean).map(l => JSON.parse(l)), last = {};
+  for (const m of msgs.filter(m => m.title === "bot")) { const x = JSON.parse(m.message); last[x.id] = x; }
+  const bots = Object.values(last);
+  check("TM both bots post what they did today", bots.length === 2 && bots.every(x => x.day === 5 && x.done > 0), JSON.stringify(last));
+  check("TM the leader's plan is on the team note once (no repeats)", msgs.filter(m => m.title === "plan").length === 1, msgs.map(m => m.title + (m.attachment ? "(file)" : "")).join(" "));
   const pane = await A.p.evaluate(new Function(`return ${sh('[data-f="team"]')}.innerText`));
   check("TM the Bot tab lists the team's bots", /Orders and space/.test(pane) && /day 5/.test(pane), pane);
   check("TM no page errors", !A.errs.length && !B.errs.length, [...A.errs, ...B.errs].join("; "));

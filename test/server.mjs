@@ -128,12 +128,12 @@ const allocForm = (q, o, to) => {
   <input type="hidden" id="hidBatchData" name="hidBatchData" value=""><div>Click the icon to allocate.</div><div id="t${to}"><ul>${docks.map(lc => `<li><a href="#t${to}-${lc}">${PLACE[lc]}</a></li>`).join("")}</ul>
   ${docks.map(lc => `<div id="t${to}-${lc}"><div class="all-area"><div class="drag-area${lc} drag-area" id="sourceDock${lc}" lc="${lc}"><div class="area${lc}">${PLACE[lc]}</div></div></div></div>`).join("")}</div>
   <input type="button" value="Reset" id="btnMoveStkReset"><i id="submit_button"><input type="submit" value="Allocate" id="dbutton"></i></form>
-  <script>$(document).ready(function() { const prodDataOri = ${js({pc, qntNeed: o.qty, qntAlloc: o.allocated, name: NAMES[o.product], color: "#d9fcde"})}; const prodData = ${js({pc, qntNeed: o.qty, qntAlloc: o.allocated, name: NAMES[o.product], color: "#d9fcde"})};
+  <script>$(document).ready(function() { const prodDataOri = ${js({pc, qntNeed: o.qty, qntAlloc: o.allocated, name: NAMES[o.product], color: "#d9fcde"})}; const prodData = ${S.m14 ? "{...prodDataOri}" : js({pc, qntNeed: o.qty, qntAlloc: o.allocated, name: NAMES[o.product], color: "#d9fcde"})};${S.m14 ? ` const orderType = "${to}";` : ""}
   const locData = [${docks.join(",")}]; const ${S.allocx ? "batchData" : "oriData"} = ${js(bs.map(b => ({id: b.id, lc: b.lc, pc: b.pc, name: NAMES["P" + b.pc], batch: b.batch, status: 0, qnt: b.qnt, qntAlloc: 0, exp: 999, dayIn: b.dayIn, priority: b.priority, color: "#d9fcde"})))};
   const fmcg = 'N'; let updateData = []; //default set
   let allowPartialMove = 1;
   function addBatchData(id, batchid, prodCode, from, to, qnt, qntAlloc, exp, dayIn, priority, status) { let newUpdData = {}; newUpdData.id = id; return newUpdData; }
-  $('.boxMove').on('click', function (event) { let box = $(this).closest('.box'); let loc = box.parent().attr('lc'); updateData.push(addBatchData(boxId, batch, pc, loc, '${to}', qnt, qnt, exp, dayIn, priority, status)); });
+  $('.boxMove').on('click', function (event) { let box = $(this).closest('.box'); let loc = box.parent().attr('lc'); updateData.push(addBatchData(boxId, batch, pc, loc, ${S.m14 ? "orderType" : `'${to}'`}, qnt, qnt, exp, dayIn, priority, status)); });
   $('#dbutton').click(function() { $('#hidBatchData').val(JSON.stringify(updateData)); }); });</script>`;
 };
 const webRow = w => w.kind === "WTB" ? `<div class="col-12" id="row${w.id}"><article class="card ms-ecm-card"><div class="card-body"><div><div><span class="ms-ecm-type ms-ecm-badge-buy">WTB</span> <span class="ms-ecm-id">#${w.id}</span></div></div>
@@ -303,12 +303,14 @@ http.createServer((req, res) => {
   req.on("end", () => {
     const send = (t, type = "text/html; charset=utf-8") => { res.writeHead(200, {"Content-Type": type, "Cache-Control": "no-store"}); res.end(t); };
     if (/PRC|PRICE/i.test([...q.getAll("cmd"), ...new URLSearchParams(body).getAll("cmd")].join(" "))) log.push({t: Date.now(), m: "PRICE", q: u.search});   // must never happen
-    if (u.pathname.startsWith("/team")) {   // a stand-in for the team's online note (jsonblob.com: POST makes one, GET reads, PUT replaces)
-      const id = u.pathname.split("/")[2];
-      if (req.method === "POST" && !id) { const k = "t" + (++TEAMN); TEAMS[k] = body; res.writeHead(201, {"Content-Type": "application/json", Location: "/team/" + k, "x-jsonblob-id": k}); return res.end(body); }
-      if (!id || !(id in TEAMS)) { res.writeHead(404); return res.end(); }
-      if (req.method === "PUT") TEAMS[id] = body;
-      return send(TEAMS[id], "application/json");
+    if (u.pathname.startsWith("/team/")) {   // a stand-in for ntfy.sh: PUT /team/<topic> posts (Title header; Filename makes it a file), GET /team/<topic>/json?poll=1 lists, /team/file/<id> serves a file
+      const [, , topic, sub] = u.pathname.split("/");
+      if (topic === "file") return send(TEAMS["f:" + sub] || "", "application/json");
+      if (req.method === "PUT" || req.method === "POST") { const id = "m" + (++TEAMN), m = {id, time: Math.floor(Date.now()/1000), event: "message", topic, title: req.headers.title || "", message: body};
+        if (req.headers.filename) { TEAMS["f:" + id] = body; m.message = "You received a file: " + req.headers.filename; m.attachment = {name: req.headers.filename, size: body.length, url: `http://${req.headers.host}/team/file/${id}`}; }
+        (TEAMS[topic] = TEAMS[topic] || []).push(m); return send(JSON.stringify(m), "application/json"); }
+      if (sub === "json") return send((TEAMS[topic] || []).map(m => JSON.stringify(m) + "\n").join(""), "application/x-ndjson");
+      res.writeHead(404); return res.end();
     }
     if (u.pathname === "/reader.js") return send(fs.readFileSync(READER, "utf8"), "text/javascript; charset=utf-8");
     if (u.pathname === "/game.html") return send(S.m14 ? GAME.replace(/<a id="MENU2_retail_media"[^>]*>Media<\/a>/, "") : GAME);   // Mode 14 has no Media menu

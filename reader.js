@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.14", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.15", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -773,15 +773,33 @@
   const ROLES = {all: ["Everything", null], orders: ["Orders and space", ["rent_shop", "rent_wh", "buy_store", "buy_raw", "buy_wh_goods", "machine", "price", "other"]],
     deals: ["B2B deals", ["b2b"]], market: ["Marketing and Web Market", ["marketing", "ecom"]]};
   const roleOwn = (role, sec) => { const r = (ROLES[role] || ROLES.all)[1]; return !r || r.includes(sec); };
-  // team note: one shared online JSON note per team (code in mem.team). The leader's bot puts its calculator plan there; every bot says what it covers and did
-  const TEAMURL = () => window.__FF_TEAM || "https://jsonblob.com/api/jsonBlob", TEAM = {data: null, at: 0, err: "", q: Promise.resolve()};
+  // team note: one shared ntfy.sh topic per team (the team code, mem.team). The leader's bot posts its calculator plan there; every bot posts what it covers and did
+  const TEAMURL = () => window.__FF_TEAM || "https://ntfy.sh", TEAM = {data: null, at: 0, err: "", files: new Map(), mine: {}, sentPlan: "", sentAt: 0};
   const botId = () => { if (!mem.botId) { mem.botId = Math.random().toString(36).slice(2, 10); save(); } return mem.botId; };
-  const teamFetch = (method, body) => fetch(mem.team ? `${TEAMURL()}/${encodeURIComponent(mem.team)}` : TEAMURL(), {method, cache: "no-store", headers: {"Content-Type": "application/json", Accept: "application/json"}, body: body && JSON.stringify(body)});
-  const teamGet = async () => { if (!mem.team) return null; try { const r = await teamFetch("GET"); if (!r.ok) throw new Error("the team note answered " + r.status); TEAM.data = await r.json(); TEAM.at = Date.now(); TEAM.err = ""; } catch (e) { TEAM.err = e.message; } return TEAM.data; };
-  const teamPut = f => TEAM.q = TEAM.q.then(async () => { if (!mem.team) return; const d = await teamGet(); if (!d) return; f(d); const r = await teamFetch("PUT", d); if (r.ok) TEAM.data = d; else TEAM.err = "the team note answered " + r.status; paint(); }).catch(e => { TEAM.err = e.message; });
-  const teamNew = async () => { delete mem.team; const r = await teamFetch("POST", {v: 1, bots: {}}); if (!r.ok) throw new Error("the team note answered " + r.status);
-    const id = r.headers.get("x-jsonblob-id") || (r.headers.get("location") || "").split("/").pop(); if (!id) throw new Error("the team note gave no code back"); mem.team = id; mem.teamLead = true; save(); return id; };
-  const teamHi = (day, k) => teamPut(d => { d.bots = d.bots || {}; d.bots[botId()] = {...(d.bots[botId()] || {}), name: mem.me || "", role: mem.role || "all", lead: !!mem.teamLead, day, at: Date.now(), ...(k || {})}; });
+  const teamGet = async () => {
+    if (!mem.team) return null;
+    try {
+      const r = await fetch(`${TEAMURL()}/${encodeURIComponent(mem.team)}/json?poll=1&since=30m`, {cache: "no-store"}); if (!r.ok) throw new Error("the team note answered " + r.status);
+      const ms = (await r.text()).split("\n").map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(m => m && m.event === "message"), d = {bots: {}, plan: null};
+      const body = async m => { if (!m.attachment) return JSON.parse(m.message); if (!TEAM.files.has(m.id)) { const f = await fetch(m.attachment.url, {cache: "no-store"}); TEAM.files.set(m.id, await f.json()); } return TEAM.files.get(m.id); };
+      for (const m of ms.filter(m => m.title === "bot")) try { const x = await body(m); if (x && x.id) d.bots[x.id] = x; } catch (e) {}
+      const pm = ms.filter(m => m.title === "plan").pop(); if (pm) try { const x = await body(pm); if (x && x.plan) Object.assign(d, {plan: x.plan, planBy: x.by, planAt: x.at}); } catch (e) {}
+      TEAM.data = d; TEAM.at = Date.now(); TEAM.err = "";
+    } catch (e) { TEAM.err = e.message; }
+    return TEAM.data;
+  };
+  const teamSend = async (title, x) => {   // a big message goes up as a file (ntfy keeps it 3 hours)
+    if (!mem.team) return; const b = JSON.stringify(x);
+    try { const r = await fetch(`${TEAMURL()}/${encodeURIComponent(mem.team)}`, {method: "PUT", body: b, headers: {Title: title, ...(b.length > 3500 ? {Filename: title + ".json"} : {})}}); if (!r.ok) throw new Error("the team note answered " + r.status); TEAM.err = ""; }
+    catch (e) { TEAM.err = e.message; } paint();
+  };
+  const teamPlan = p => {   // post the leader's plan when it changed, at most every 5 s (ntfy limits how often), and always the latest one
+    TEAM.next = p; if (TEAM.timer) return;
+    const go = () => { TEAM.timer = 0; const q = TEAM.next, sig = JSON.stringify(q.steps) + q.day; if (sig === TEAM.sentPlan) return; TEAM.sentPlan = sig; TEAM.sentAt = Date.now(); teamSend("plan", {plan: q, by: botId(), at: Date.now()}); };
+    const wait = TEAM.sentAt + 5000 - Date.now(); if (wait <= 0) go(); else TEAM.timer = setTimeout(go, wait);
+  };
+  const teamNew = async () => { mem.team = "ff-" + [...crypto.getRandomValues(new Uint8Array(12))].map(v => "abcdefghijkmnpqrstuvwxyz23456789"[v % 32]).join(""); mem.teamLead = true; save(); return mem.team; };
+  const teamHi = (day, k) => { TEAM.mine = {...TEAM.mine, ...(k || {}), id: botId(), name: mem.me || "", role: mem.role || "all", lead: !!mem.teamLead, day, at: Date.now()}; if (!k) for (const f of ["done", "skipped", "failed", "why"]) delete TEAM.mine[f]; return teamSend("bot", TEAM.mine); };
   const teamWho = sec => Object.entries((TEAM.data || {}).bots || {}).filter(([id, x]) => id !== botId() && x && Date.now() - x.at < 180000 && roleOwn(x.role, sec)).map(([, x]) => x.name || ROLES[x.role] && ROLES[x.role][0] || "a teammate")[0];
   // a part outside this bot's role is left to teammates; with a team note the leader's bot does the parts no teammate's bot covers
   const roleHas = sec => roleOwn(mem.role, sec) || (!!mem.team && !!mem.teamLead && !teamWho(sec));
@@ -827,7 +845,7 @@
     const day = +p.day; BOT.plans[day] = {...p, day, steps, got: Date.now(), from};
     for (const a of headsOf(BOT.plans[day])) if (!headsSaid.has(a.id)) { headsSaid.add(a.id); log("Heads-up from the calculator: " + a.text); }
     for (const d of Object.keys(BOT.plans)) if (+d < day - 2) delete BOT.plans[d];
-    if (mem.team && mem.teamLead && from !== "team") teamPut(d => { d.plan = p; d.planAt = Date.now(); d.planBy = botId(); });
+    if (mem.team && mem.teamLead && from !== "team") teamPlan(p);
     paint(); return "";
   };
 
@@ -1097,8 +1115,9 @@
   const rulesOf = run => ({...(run.plan.rules || {}), ...((run.plan.b2b || {}).rules || {})});
   const shipOne = async (run, s, url) => {
     const rules = rulesOf(run), h = await get(url), d = dom(h), sc = [...d.querySelectorAll("script")].map(x => x.textContent).join("\n"), f = formOf(h);
-    let pd = null, ori = null; try { pd = scriptVal(sc, "prodData"); ori = scriptVal(sc, "oriData"); } catch (e) {}
-    const to = (sc.match(/addBatchData\(\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*['"](\w+)['"]/) || [])[1];
+    const val = k => { try { return scriptVal(sc, k); } catch (e) { return null; } };   // Mode 14 (2026-12): prodData = {...prodDataOri}, so read prodDataOri then
+    const pd = val("prodData") || val("prodDataOri"), ori = val("oriData"), toArg = (sc.match(/addBatchData\(\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*\w+\s*,\s*(['"]\w+['"]|\w+)\s*,/g) || []).map(m => m.match(/,\s*(['"]?\w+['"]?)\s*,$/)[1]).find(a => a !== "to");
+    const to = !toArg ? null : /^['"]/.test(toArg) ? toArg.slice(1, -1) : (sc.match(new RegExp(`\\b(?:const|let|var)\\s+${toArg}\\s*=\\s*['"](\\w+)['"]`)) || [])[1];   // the place may be a variable: const orderType = "B2B"
     if (!f || !f.has("hidBatchData") || !/ALLOC/i.test(cmdOf(f)) || !pd || !Array.isArray(ori) || !to) { try { localStorage.setItem(KEY + ":alloc", h); } catch (e) {} return {skip: "the allocate screen isn't as the bot knows it (a copy is kept to map it), so nothing was sent: ship it in the game", odd: true}; }
     const need = Math.max(0, (num(pd.qntNeed) || 0) - (num(pd.qntAlloc) || 0)), most = s.qty != null ? Math.min(need, s.qty) : need;
     s.product = s.product || pd.name;
@@ -1957,7 +1976,7 @@
       if (dayRead !== day || (salesWait && salesWait.day === day && Date.now() - dayAt < 8000)) { if (!BOT.prepping) botSay(`Day ${day}: waiting for the day's data…`); await sleep(150); continue; }
       if (readyDay !== day) { readyDay = day; readyAt = Date.now(); }
       const since = lap.day === day ? Math.max(lap.full || 0, lap.sales || 0, lap.read || 0) : 0, waited = Date.now() - readyAt;
-      if (!p && mem.team && !mem.teamLead && Date.now() - TEAM.at > 1500) { const d = await teamGet(); if (d && d.plan && +d.plan.day === day && d.planBy !== botId()) { const bad = takePlan(d.plan, "team"); if (bad) log("Bot: team plan: " + bad); continue; } }
+      if (!p && mem.team && !mem.teamLead && Date.now() - TEAM.at > 5000) { const d = await teamGet(); if (d && d.plan && +d.plan.day === day && d.planBy !== botId()) { const bad = takePlan(d.plan, "team"); if (bad) log("Bot: team plan: " + bad); continue; } }
       if (!p || (p.from !== "pasted" && p.got < since && waited < 8000)) {
         if (mem.team && !mem.teamLead && !TEAM.err) { botSay(`Waiting for the leader's plan for day ${day} on the team note.`); await sleep(150); continue; }   // the note can't be reached: this bot's own calculator plans instead
         if (waited > 3000) ask();
