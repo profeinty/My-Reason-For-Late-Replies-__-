@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.19/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.20/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -663,6 +663,33 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const pr = MEM.setup.products.find(x => x.name === "Americano").price;
   check("M14y costs follow the vendor's price, selling price unchanged", ps.includes("Americano 10/" + pr) && ps.some(x => /^Hot Chocolate 13\//.test(x)), ps.join(", "));
   check("M14y no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // EA: on a new day the store stock orders go out once sales and stock are read, before the rest of the day's read (B2B orders, Web Market)
+  // (2026-12-08: orders went out 16-23 s into a ~40 s day because the bot waited for the whole read)
+  const {ctx, p, errs} = await open();
+  await click(p, '[data-bot="go"]'); await runDone(p);
+  const t6 = Date.now(); await fetch(BASE + "/day?d=6");
+  for (let i = 0; i < 120 && !(await server()).log.some(x => x.t >= t6 && x.m === "POST" && x.cmd === "BUY_FG"); i++) await p.waitForTimeout(250);
+  for (let i = 0; i < 120 && !(await server()).log.some(x => x.t >= t6 && x.x === "list:B2BSOS"); i++) await p.waitForTimeout(250);
+  const L = (await server()).log.filter(x => x.t >= t6), buy = L.findIndex(x => x.m === "POST" && x.cmd === "BUY_FG"), rest = L.findIndex(x => x.m === "GET" && x.x === "list:B2BSOS");
+  console.log("   day 6:", L.map(x => x.m + ":" + (x.cmd || x.x || x.act || "")).join(" "));
+  check("EA day 6: the stock order goes out before the B2B sales orders and Web Market are read", buy >= 0 && rest >= 0 && buy < rest, `buy ${buy}, rest ${rest}`);
+  check("EA day 6: bought once", L.filter(x => x.m === "POST" && x.cmd === "BUY_FG").length === 1);
+  check("EA no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // LG: the bot's log keeps 2,000 lines (about a whole game), not 400 (user, 2026-12-08)
+  const {ctx, p, errs} = await open();
+  const n = await p.evaluate(async () => {
+    window.__ff.stop(); const k = "ff-reader-log:" + location.host;
+    localStorage.setItem(k, JSON.stringify(Array.from({length: 1990}, (_, i) => [Date.now() - 1e6 + i, "14", "old line " + i])));
+    const s = document.createElement("script"); s.src = "/reader.js?t=" + Date.now(); document.head.appendChild(s);
+    for (let i = 0; i < 100 && JSON.parse(localStorage.getItem(k)).length <= 1990; i++) await new Promise(r => setTimeout(r, 100));
+    return JSON.parse(localStorage.getItem(k)).length;
+  });
+  check("LG the log keeps up to 2,000 lines", n > 1990 && n <= 2000, n);
+  check("LG no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box

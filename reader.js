@@ -3,13 +3,13 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.19", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.20", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
   const log = m => {
     console.log("%c[FF] " + m, "color:#2445A8;font-weight:bold");
-    LOG.push([Date.now(), TAG, String(m).slice(0, 400)]); if (LOG.length > 400) LOG = LOG.slice(-400);
+    LOG.push([Date.now(), TAG, String(m).slice(0, 400)]); if (LOG.length > 2000) LOG = LOG.slice(-2000);
     try { localStorage.setItem(LOGK, JSON.stringify(LOG)); } catch (e) {}
   };
   const toNum = s => s == null ? null : +String(s).replace(/[^\d.]/g, "");
@@ -1874,7 +1874,7 @@
     if (mem.team && !BOT.dry) await teamGet();   // who covers what, fresh, before the role decides the skips
     if (!rec.pass) rec.t0 = Math.max(seenDay === day ? dayAt : 0, BOT.startAt);
     if (rec.cash0 == null) rec.cash0 = cashToday();
-    const steps = plan.steps.filter(s => !fast || (s.sec === "b2b" && s.act !== "ship")).map(s => ({...s, state: "", why: "", deps: [...s.deps]})), used = {}, mine = fast ? [] : whMine(steps);
+    const steps = plan.steps.filter(s => !fast || (fast === "stock" ? s.sec === "buy_store" : s.sec === "b2b" && s.act !== "ship")).map(s => ({...s, state: "", why: "", deps: [...s.deps]})), used = {}, mine = fast ? [] : whMine(steps);
     for (const s of steps) if (rec.cost[s.id]) used[s.key] = (used[s.key] || 0) + rec.cost[s.id];
     const run = BOT.run = {day, plan, steps, rec, t0: rec.pass ? Date.now() : rec.t0, used, paid: {}, sec: {}, apr: {}, spent: rec.spent, cash0: rec.cash0, floor: floorOf(plan), failed: 0,
       notes: [], took: null, b2bProd: rec.b2bProd, stale: "", limit: (num((plan.limits || {}).botSec) ?? (plan.stage === "prep" ? 150 : 30))*1000};
@@ -1944,7 +1944,7 @@
     else if (Date.now() - rec.staleAt > 3000 && (rec.staleAt = Date.now()) && ++rec.stale >= 3) botStop(`Stopped: 3 plans in a row didn't match the game (${run.stale}). Check the calculator, then press Start.`, true, "plans don't match the game");
     const k = steps.filter(s => s.why !== "done earlier today" && s.why !== "tried earlier today").reduce((a, s) => (a[s.state] = (a[s.state] || 0) + 1, a), {}), ran = steps.some(s => s.final || s.state === "checking");
     const sum = run.stale ? `Day ${day}: the plan doesn't match the game (${run.stale}). ${plan.from === "pasted" ? "Paste a fresh plan." : "Waiting for a fresh plan from the calculator…"}`
-      : fast ? `Day ${day}: B2B deals out in ${sec(run.out)} (${[k.checking && `${k.checking} sent, being checked`, `${k.done || 0} done`, `${k.skipped || 0} skipped`, `${k.failed || 0} failed`].filter(Boolean).join(", ")}). The rest of the plan next…`
+      : fast ? `Day ${day}: ${fast === "stock" ? "store stock" : "B2B deals"} out in ${sec(run.out)} (${[k.checking && `${k.checking} sent, being checked`, `${k.done || 0} done`, `${k.skipped || 0} skipped`, `${k.failed || 0} failed`].filter(Boolean).join(", ")}). The rest of the plan next…`
       : `Day ${day} ${rec.complete ? "done" : "stopped"}: orders out in ${sec(run.out)}, all done in ${sec(run.took)}${run.took > run.limit ? ` (over the ${sec(run.limit)} target)` : ""}: ${k.done || 0} done, ${k.skipped || 0} skipped, ${k.failed || 0} failed.${topWhy(steps)}`;
     if (mem.team && !BOT.dry && !run.stale && !fast) teamHi(day, {done: k.done || 0, skipped: k.skipped || 0, failed: k.failed || 0, why: topWhy(steps).replace(/^ Skipped mostly because: /, "").replace(/\.$/, "")});
     if (!BOT.dry && !run.stale && ran && !fast) toCalc({ff: "runEnd", day, done: k.done || 0, skip: k.skipped || 0, fail: k.failed || 0, sec: Math.round(run.took/100)/10, out: Math.round(run.out/100)/10, approved: Object.values(run.apr || {}).reduce((a, b) => a + b, 0)});
@@ -1982,6 +1982,12 @@
         && p.steps.some(s => s.sec === "b2b" && s.act !== "ship" && canRun(s) && !(rec && rec.tried.has(s.id)))) {
         (BOT.days[dayKey(day)] = rec || newRec()).fast = true; BOT.busy = true; paint();
         try { await botDay(day, p, true); } catch (e) { botSay("Problem: " + e.message); log("Bot: " + e.message); } finally { BOT.busy = false; }
+        paint(); continue;
+      }
+      if (p && p.from !== "pasted" && !BOT.dry && dayRead !== day && lap.day === day && lap.sales && p.got > lap.sales && !(rec && rec.early)   // store stock goes out once sales and stock are read, not after the whole day's read (user, 2026-12-08)
+        && p.steps.some(s => s.sec === "buy_store" && canRun(s) && !(rec && rec.tried.has(s.id)))) {
+        (BOT.days[dayKey(day)] = rec || newRec()).early = true; BOT.busy = true; paint();
+        try { await botDay(day, p, "stock"); } catch (e) { botSay("Problem: " + e.message); log("Bot: " + e.message); } finally { BOT.busy = false; }
         paint(); continue;
       }
       if (rec && rec.complete) {
