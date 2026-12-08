@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.18/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.19/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -674,7 +674,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("M14r no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
-{   // M14: Mode 14 buys through the 3-step wizard and asks each vendor for a discount once a day first
+{   // M14: Mode 14 buys through the 3-step wizard and asks each vendor for a discount once a day, after its orders
   const plan = only(s => s.section === "buy_store", {planId: "test-m14"});
   plan.steps = [...plan.steps, {id: "d5:wh:Americano", seq: 16, section: "buy_wh_goods", action: "buy", target: "Dusseldorf", product: "Americano", qty: 3000, qtyMin: 1000, qtyMax: 3000, unitPrice: 10, cost: 30000}];
   plan.budgets = {...plan.budgets, buy_store: 260000, buy_wh_goods: 40000};
@@ -689,8 +689,8 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("M14 Cologne gets 8,000 Bubble Milk Tea", exec.some(b => b.get("destination_rtl") === "17" && b.get("P3") === "8000"));
   check("M14 the warehouse order goes to Dusseldorf", exec.some(b => b.get("destination_whs") === "26" && b.get("P1") === "3000"));
   check("M14 each order confirmed", W.filter(x => x.act === "PurchaseExecute").length === exec.length && L.S.stock[11].P1 === 8000, L.S.stock[11].P1);
-  check("M14 asked both vendors for a discount once, before buying", L.S.neg.length === 2 && L.S.neg.every(n => n.content.length <= 200)
-    && L.log.findIndex(x => x.m === "POST" && x.cmd === "REQUEST_VENDOR_DISCOUNT") < L.log.findIndex(x => x.m === "WIZ"), JSON.stringify(L.S.neg));
+  check("M14 asked both vendors for a discount once, after the orders went out", L.S.neg.length === 2 && L.S.neg.every(n => n.content.length <= 200)
+    && L.log.findIndex(x => x.m === "POST" && x.cmd === "REQUEST_VENDOR_DISCOUNT") > L.log.findIndex(x => x.m === "WIZ" && x.act === "PurchaseExecute"), JSON.stringify(L.S.neg));
   check("M14 learnt that Mode 14 orders approve themselves", JSON.stringify((await memOf(p)).selfApr) === '{"buy_store":true,"buy_wh_goods":true}', JSON.stringify((await memOf(p)).selfApr));
   const t1 = Date.now();
   await p.evaluate(pl => window.__ff.plan(pl), {...plan, planId: "test-m14b"}); await click(p, '[data-bot="go"]'); await runDone(p); await p.waitForTimeout(3000);

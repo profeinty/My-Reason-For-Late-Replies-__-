@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.18", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.19", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1440,7 +1440,7 @@
     const q = new URLSearchParams(); for (const [k, v] of f.fields) if (!own(set, k)) q.append(k, v); for (const k in set) q.append(k, set[k]);
     try { return await post(f.action, q.toString()); } catch (e) { return {err: `no clear answer from the game (${e.message}): check whether it went through`, unsure: true}; }
   };
-  const negotiate = async cards => {   // once a day for each vendor still on "No Discount", before buying
+  const negotiate = async cards => {   // once a day for each vendor still on "No Discount", after buying
     mem.neg = mem.neg || {};
     for (const c of cards) {
       const a = linksIn(c.el, u => /cmd=REQUEST_VENDOR_DISCOUNT/i.test(u))[0]; if (!a || !/No Discount/i.test(c.text)) continue;
@@ -1473,7 +1473,8 @@
   };
   const wizRun = async (part, url, run, list) => {
     const h1 = await get(url), cards = [...dom(h1).querySelectorAll("[data-action^='vendor']")].map(el => ({el, act: el.getAttribute("data-action"), text: tx(el), name: (tx(el).match(/^\S+/) || ["the vendor"])[0]}));
-    await negotiate(cards); if (CUR) CUR.wiz = true;
+    if (CUR) CUR.wiz = true;
+    try {   // discounts are asked after the orders, so a slow request never makes an order miss the day (user, 2026-12-08)
     const groups = [];
     for (const s of list) {
       const best = cards.map(c => ({c, p: priceIn(c.text, s.product)})).filter(x => x.p != null).sort((a, b) => a.p - b.p)[0];
@@ -1504,6 +1505,7 @@
       lines.forEach(l => { spend(run, l.s, l.q*l.unit); Object.assign(l.s, {qtyDone: l.q, priceDone: l.unit, amount: l.q*l.unit});
         mark(l.s, "done", `${BOT.dry ? "practice, not sent: " : ""}${n(l.q)} at ${l.unit} from ${g.c.name}${l.s.qty != null && l.q !== l.s.qty ? `, plan ${n(l.s.qty)}` : ""}`); });
     }
+    } finally { await negotiate(cards); }
   };
   const buyRun = part => async (run, list) => {
     const K = BUY[part], vs = await vendorsOf(part), groups = [];
