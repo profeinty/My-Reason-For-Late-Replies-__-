@@ -36,7 +36,7 @@ await q.route("http://cfg.test/**", r => r.request().url().includes("reader.js")
 await q.goto("http://cfg.test/14/game_player.html");
 await q.evaluate(() => { localStorage.setItem("ff-reader:cfg.test:14", JSON.stringify({setup: {setupDay: 4, products: [{name: "Apple", price: 50, cost: 32.59}, {name: "Orange", price: 55, cost: 34.6}]}, stock: {"119": {}, "120": {}}, role: "orders"}));
   window.__FF_MODE = "14"; const s = document.createElement("script"); s.src = "/reader.js"; document.head.appendChild(s); });
-await q.waitForFunction(() => /Apple/.test(JSON.stringify((JSON.parse(localStorage.getItem("ff-reader:cfg.test:14") || "{}").setup || {}).products || [])), null, {timeout: 30000}).catch(() => {});
+await q.waitForFunction(() => /3\.02/.test(JSON.stringify((JSON.parse(localStorage.getItem("ff-reader:cfg.test:14") || "{}").setup || {}).products || [])), null, {timeout: 60000}).catch(() => {});
 const fresh = await q.evaluate(() => ((JSON.parse(localStorage.getItem("ff-reader:cfg.test:14") || "{}").setup || {}).products || []).map(x => x.name + " " + x.cost).join(","));
 const ng = fresh === "Apple 3.02,Orange 3.46"; ok = ok && ng;
 console.log(ng ? "PASS" : "FAIL", "new game re-reads the setup instead of the old game's ::", fresh || "none");
