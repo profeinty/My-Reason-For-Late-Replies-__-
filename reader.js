@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.17", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.18", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -409,7 +409,7 @@
     D.menus = menuList(); dayRead = day; checkNew();
     const b0 = sentBody; deliver(); if (lap.day === day && (sentBody !== b0 || lap.offers)) lap.full = Date.now();
     msg = ""; dayLog(day);
-    if (mem.setup && mem.setup.fx == null && $id("MENU2_retail_vendor")) { await quiet(fxRead, "Vendor prices"); deliver(); }
+    if (mem.setup && mem.setup.fxDay !== day && $id("MENU2_retail_vendor")) { await quiet(fxRead, "Vendor prices"); mem.setup.fxDay = day; save(); deliver(); }
     if ($id("MENU2_retail_media")) await quiet(readMedia, "Media"); await quiet(readNews, "News"); deliver();
     if (B2B.used) { await quiet(b2bCheck, "B2B offers"); deliver(); }
     paint();
@@ -1426,8 +1426,10 @@
     const cards = [...dom(await get(url)).querySelectorAll("[data-action^='vendor']")].map(tx), ps = mem.setup.products || [];
     const r = ps.map(p => { const v = cards.map(t => priceIn(t, p.name)).filter(x => x > 0); return v.length && p.cost > 0 ? {p, v: Math.min(...v), f: Math.min(...v)/p.cost} : null; }).filter(Boolean);
     if (!r.length) return;
-    const f = r.map(x => x.f).sort((a, b) => a - b)[Math.floor(r.length/2)]; mem.setup.fx = f > 2 || f < 0.5 ? +f.toFixed(4) : 1;
-    if (mem.setup.fx !== 1) {
+    const f = r.map(x => x.f).sort((a, b) => a - b)[Math.floor(r.length/2)], first = mem.setup.fx == null; if (first) mem.setup.fx = f > 2 || f < 0.5 ? +f.toFixed(4) : 1;
+    const moved = r.filter(x => x.p.cost !== x.v);   // the vendor's price is the real cost of finished goods, also in the same money (2026-12-08: 5.59 vs Configuration 4.2)
+    if (!first || mem.setup.fx === 1) { for (const x of moved) x.p.cost = x.v; if (moved.length) { D.products = ps; log(`Vendor prices: the bot and calculator now use what the vendor asks (${moved.map(x => x.p.name + " " + x.v).join(", ")}).`); } }
+    else {
       for (const p of ps) { const x = r.find(x => x.p === p), k = x ? x.f : f; if (p.price) p.price = +(p.price*k).toFixed(2); if (p.cost) p.cost = x ? x.v : +(p.cost*k).toFixed(2); }
       D.products = ps; log(`Vendor prices: Configuration's costs are in another currency (about ${n(f)}× smaller): the bot and calculator now use the vendor's prices (${r.map(x => x.p.name + " " + x.v).join(", ")}).`);
     }
