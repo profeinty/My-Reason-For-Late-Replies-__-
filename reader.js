@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.20", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.21", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -1606,6 +1606,7 @@
       if (typeof r !== "string" || e) { xs.forEach(x => { if (x.s.state === "failed") return; x.s.unsure = typeof r !== "string" && !!r && !!r.unsure; mark(x.s, "failed", e ? `the game said “${e}”` : r ? r.err : "the bot was stopped"); }); oops(run); continue; }
       const g = await wizSend(formOf(await get(url)), {nextAction: c.act}), now = typeof g === "string" ? boxes(g) : null;   // read back what the game holds now
       for (const x of xs) { if (!x.k || x.s.state === "failed") continue; const b = now && now.find(y => y.k === x.k);
+        if (b && toNum(b.v) > x.val && x.val > 0) { if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `the game keeps ${c.text} at ${b.v} for ${x.s.where}, its lowest amount, not ${x.val}`); } continue; }   // HKD game 2026-12-11: 374 asked, 1,552 kept
         if (b && toNum(b.v) !== x.val) { mark(x.s, "failed", `${c.text} shows ${b.v} for ${x.s.where} after the change, not ${x.val}`); oops(run); continue; }
         if (++x.s.okParts === x.s.parts) { spend(run, x.s, x.s.cost); mark(x.s, "done", `${n(x.s.cost)}/day${b ? ", the game shows it" : ""}`); } }
     }

@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.20/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.21/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -690,6 +690,19 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   });
   check("LG the log keeps up to 2,000 lines", n > 1990 && n <= 2000, n);
   check("LG no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // MK: the game keeps marketing at its lowest amount (HKD game 2026-12-11: asked 374, the game kept 1,552): not a failure, and the bot doesn't stop
+  const plan = {...only(() => false), planId: "test-mkmin", budgets: {...PLAN.budgets, marketing: 20000}};
+  plan.steps = [{id: "d5:mkt:Berlin:MA", seq: 1, section: "marketing", action: "set", target: "Berlin", price: 374, agency: "MA", cost: 374},
+    {id: "d5:mkt:Cologne:MA", seq: 2, section: "marketing", action: "set", target: "Cologne", price: 327, agency: "MA", cost: 327}];
+  const {ctx, p, errs} = await open("", MEM, "&m14=1&cash=2000000&mkmin=1552");
+  await p.evaluate(pl => window.__ff.plan(pl), plan); await click(p, '[data-bot="go"]'); await runDone(p);
+  const S = await steps(p), on = await p.evaluate(() => window.__ff.bot.on);
+  for (const s of S) console.log("  ", s.sec, s.t, "=>", s.st, "|", s.why);
+  check("MK marketing kept at the game's lowest amount isn't a failure", S.length === 2 && S.every(s => s.st !== "failed" && /1552|1,552/.test(s.why)), S.map(s => s.st + " " + s.why).join(" | "));
+  check("MK the bot keeps running", on);
+  check("MK no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box
