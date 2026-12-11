@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.21/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.22/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -703,6 +703,19 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   check("MK marketing kept at the game's lowest amount isn't a failure", S.length === 2 && S.every(s => s.st !== "failed" && /1552|1,552/.test(s.why)), S.map(s => s.st + " " + s.why).join(" | "));
   check("MK the bot keeps running", on);
   check("MK no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // GA: with grab-all on, slow deal answers don't hold up the day's sales read (HKD game 2026-12-11: from day 37 no day's read finished, so no stock orders or plan)
+  const {ctx, p, errs} = await open("", MEM, "&wfg=1&dealms=6000");
+  await click(p, '[data-tab="deals"]'); await click(p, '[data-b2b="demon"]'); await click(p, '[data-tab="bot"]');
+  await click(p, '[data-bot="go"]'); await runDone(p);
+  const t0 = Date.now(); await fetch(BASE + "/day?d=6&offers=1");
+  for (let i = 0; i < 60 && !(await server()).log.some(x => x.t >= t0 && x.m === "GET" && x.x === "rtl_sales"); i++) await p.waitForTimeout(100);
+  const L = (await server()).log.filter(x => x.t >= t0), sales = L.find(x => x.m === "GET" && x.x === "rtl_sales"), deal = L.find(x => x.m === "POST" && x.cmd === "B2B_DEAL");
+  check("GA sales read while the deals are still answering", sales && deal && sales.t - deal.t < 3000, sales && deal ? (sales.t - deal.t) + " ms after the first deal" : JSON.stringify({sales: !!sales, deal: !!deal}));
+  await p.waitForTimeout(7000);
+  check("GA the deals still go through", (await server()).S.offers[12] === "in");
+  check("GA no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box

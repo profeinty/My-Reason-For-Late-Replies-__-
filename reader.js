@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.21", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.22", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -388,8 +388,9 @@
     stale = unseen.length ? "new in the game: " + unseen.slice(0, 3).join(", ") : newMenus.length ? "new menus in the game (a module switched on?)" : "";
   };
   const dayOffers = day => {
-    const op = quiet(async () => { const r = await readOffers(true); if (snapOn(day)) await snap(day, r); if (lap.day === day) lap.offers = Date.now(); deliver(); }, "B2B offers");
-    if (lap.day === day) lap.op = op; return op;
+    let seen; const read = new Promise(r => { seen = r; });   // the day's read waits for the offers, not for the deals (grab-all deals took whole days, HKD game 2026-12-11)
+    quiet(async () => { let r; try { r = await readOffers(true); } finally { seen(); } if (snapOn(day)) await snap(day, r); if (lap.day === day) lap.offers = Date.now(); deliver(); }, "B2B offers").finally(seen);
+    if (lap.day === day) lap.op = read; return read;
   };
   const daily = async () => {
     const day = D.day;
