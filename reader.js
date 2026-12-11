@@ -3,7 +3,7 @@
 (async () => {
   if (window.__ff && window.__ff.stop) window.__ff.stop();
   document.getElementById("ff-reader-box")?.remove(); document.getElementById("ff-calc")?.remove();
-  const V = 4, BUILD = "v13.22", LIST = 1030, CLICK = 1500;
+  const V = 4, BUILD = "v13.23", LIST = 1030, CLICK = 1500;
   const MODE = String(window.__FF_MODE || ""), TAG = MODE;
   const LOGK = "ff-reader-log:" + location.host;
   let LOG = []; try { LOG = JSON.parse(localStorage.getItem(LOGK)) || []; } catch (e) {}
@@ -627,7 +627,8 @@
       each: g(/Each\s*:\s*([\d.]+)/, Number), maxBid: g(/Max bid price allowed\s*:\s*([\d.]+)/, Number), due: g(/Expected Delivery Day\s*:\s*(\d+)/, Number),
       penalty: g(/Late penalty\s*:\s*([\d,]+)/, toNum), asked: g(/Requested\s*(\d+)/, Number), minBidders: g(/Minimum bidders\s*:\s*(\d+)/, Number), resultDay: g(/Bid Result Day\s*(\d+)/, Number)};
     o.kind = o.maxBid != null ? "bid" : "fixed";
-    o.state = /We participated/i.test(t) ? "done" : /Taken by others/i.test(t) ? "gone" : /\b(won|lost|accepted|awarded|expired|closed)\b/i.test(t) ? "done" : o.kind === "bid" && !bid ? "done" : "open";
+    o.state = /We participated/i.test(t) ? "done" : /Taken by others/i.test(t) ? "gone" : /\b(won|lost|accepted|awarded|expired|closed)\b/i.test(t) ? "done" : o.kind === "bid" && !bid ? "done"
+      : o.kind === "fixed" && ![...c.querySelectorAll("a,button,input[type=button],input[type=submit]")].some(b => /^(deal|accept|take|confirm)\b/i.test(((b.textContent || "") + " " + (b.getAttribute("value") || "")).trim())) ? "done" : "open";   // a deal we took shows no Deal button and no words in Mode 14 (HKD game 2026-12-11)
     return o;
   };
   const costsNow = () => { const c = dash().costs || {}; if (Object.keys(c).length) return c;   // the 2026-11 dashboard has no "Cost - <product>" lines: use Configuration's product costs

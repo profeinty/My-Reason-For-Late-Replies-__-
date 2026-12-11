@@ -172,7 +172,7 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   const mem = await p.evaluate(() => JSON.parse(localStorage.getItem("ff-reader:" + location.host + ":14")).calcTab);
   check("D2 own tab preferred for a while", typeof mem === "number" && mem > Date.now() + 3600e3, String(mem));
   const rep = await p.evaluate(() => window.__ff.report());
-  check("D2 report has the link and the log", /reader v13\.22/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
+  check("D2 report has the link and the log", /reader v13\.23/.test(rep) && /Calculator: linked via tab/.test(rep) && /didn't answer/.test(rep) && /Linked to the FF calculator in its own tab/.test(rep), rep.split("\n").slice(0, 8).join(" | "));
   check("D2 no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
@@ -716,6 +716,19 @@ const txLine = L => L.S.tx.filter(x => x.id >= 1990).map(x => `${x.tpe} ${x.id} 
   await p.waitForTimeout(7000);
   check("GA the deals still go through", (await server()).S.offers[12] === "in");
   check("GA no page errors", !errs.length, errs.join("; "));
+  await ctx.close();
+}
+{   // ND: a deal we took shows no Deal button and no words in Mode 14 (HKD game 2026-12-11: grab-all and the plan tried it again every day, "no Deal button")
+  const {ctx, p, errs} = await open("", MEM, "&wfg=1&blank=1");
+  await click(p, '[data-tab="deals"]'); await click(p, '[data-b2b="demon"]'); await click(p, '[data-tab="bot"]');
+  await click(p, '[data-bot="go"]'); await runDone(p);
+  const t0 = Date.now(); await fetch(BASE + "/day?d=6");
+  await p.waitForFunction(() => window.__ff.bot.run && window.__ff.bot.run.day === 6 && window.__ff.bot.run.took != null, null, {timeout: 60000}).catch(() => {});
+  await p.waitForTimeout(1500);
+  const rep = await p.evaluate(() => window.__ff.report()), st = await p.evaluate(() => (window.__ff.data().b2bOffers || []).filter(o => ["12", "14"].includes(String(o.id))).map(o => o.id + ":" + o.state));
+  check("ND taken deals aren't tried again", !/no Deal button/.test(rep), (rep.match(/.*no Deal button.*/g) || []).slice(0, 2).join(" | "));
+  check("ND taken deals aren't open in the data", st.length && !st.some(x => /:open$/.test(x)), st.join(", "));
+  check("ND no page errors", !errs.length, errs.join("; "));
   await ctx.close();
 }
 {   // M14r: a raw material whose name is part of a product's name ("Chocolate" in "Hot Chocolate", like "Apple" in "Apple Juice") must not hide the product's box
