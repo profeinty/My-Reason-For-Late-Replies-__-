@@ -41,6 +41,14 @@ check("never under the floor", low.price >= 19, low.price);
   const X = E.planSafe(S, "balanced"), rd = E.checksOf(S, X, E.stepsOf(S, X)).find(c => c.id === "rounding");
   check("marketing in exact units (not 100s) passes the plan's rounding check, so the bot still does B2B and the rest", rd && rd.ok, JSON.stringify(rd)); }
 
+// store stock: when a store gets an order, every product is in it, so one order fills the store (user, 2026-12-12: "4500 melon 1500 orange 2500 apple", fewer orders for the click limit)
+{ const S = game(5e6); const c = S.C[0]; c.s = [0, 0, 0]; const full = E.plan(S, "balanced"), T = S.P.map((_, j) => (full.lines.find(L => L.c === c && L.j === j) || {}).t || 0);
+  c.s = [0, T[1], T[2]];   // Apple empty, Orange and Melon at their stock target
+  const st = E.stepsOf(S, E.planSafe(S, "balanced")).steps.filter(s => s.op === "vendorPO" && s.target.city === c.name);
+  check("a store's order has every product, not one", st.length === S.P.length && st.every(s => s.qty > 0), st.map(s => s.target.product + " " + s.qty).join(", ") + " (targets " + T.join("/") + ")");
+  const other = S.C[1]; other.s = S.P.map((_, j) => 1e7);
+  const st2 = E.stepsOf(S, E.planSafe(S, "balanced")).steps.filter(s => s.op === "vendorPO" && s.target.city === other.name);
+  check("a store that needs nothing gets no order", !st2.length, st2.map(s => s.target.product + " " + s.qty).join(", ")); }
 // Web Market: never buy; our leftover goes up at the vendor's price minus 0.6 a unit
 { const S = game(1e8); S.web = {us: "FF", listings: [{id: 9, product: "Apple Juice", price: 1, qty: 500, seller: "Rival"}]};
   const R = E.plan(S, "balanced"); R.whFree = S.P.map(() => 2000); R.flow.left = S.P.map(() => 800); R.b2bPlan = S.P.map(() => ({units: 1000}));

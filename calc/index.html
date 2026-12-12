@@ -12,7 +12,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"FF MonsoonSIM Calculator","url":"https://profeinty.github.io/My-Reason-For-Late-Replies-__-/calc/","applicationCategory":"GameApplication","operatingSystem":"Any","description":"MonsoonSIM planner for Team FF: daily stock, marketing, B2B bids and cash, filled live from your game."}</script>
 <link rel="stylesheet" href="../fonts/fonts.css">
-<!-- FF calculator v44 (web) -->
+<!-- FF calculator v45 (web) -->
 <style>
 /* Layout: brand bar + game-data strip on top. Wide screens: inputs as a sticky tabbed sidebar (left),
    today's plan as the main column (right) that the page scrolls. Phones: the plan comes first. */
@@ -1224,6 +1224,11 @@ function plan(S, sk, opt = {}){
       const d = sd(c, j); if (d <= 0) return;
       const have = c.open ? n(c.s[j]) + tIn(c, j) : 0, t = target(c, j), need = t - have;
       if (need > 0) out.push({c, j, d, have, t, need, cover: have/d, move: 0, q: 0, total: 0, urgent: 0, want: 0});
+    });
+    for (const c of list) if (out.some(L => L.c === c)) P.forEach((p, j) => {   // one order fills the store: every product rides along, at least one lot (user, 2026-12-12)
+      const d = sd(c, j); if (d <= 0 || out.some(L => L.c === c && L.j === j)) return;
+      const have = c.open ? n(c.s[j]) + tIn(c, j) : 0, t = target(c, j);
+      out.push({c, j, d, have, t, need: Math.max(step, t + d - have), cover: have/d, move: 0, q: 0, total: 0, urgent: 0, want: 0});
     });
     return out.sort((a, b) => a.cover - b.cover);
   };
